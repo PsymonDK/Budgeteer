@@ -53,7 +53,7 @@ export function DeductionPanel({ gross, liveCalc, overrides, onOverrideChange, h
         </div>
         <div className="flex items-center gap-2">
           {editingField === field ? (
-            <input
+            <input aria-label={label}
               type="number" step="0.01" autoFocus
               defaultValue={isManual ? overrides[field] : calcValue.toFixed(2)}
               onBlur={(e) => { onOverrideChange(field, e.target.value); setEditingField(null) }}
@@ -65,7 +65,7 @@ export function DeductionPanel({ gross, liveCalc, overrides, onOverrideChange, h
               <span className="text-sm tabular-nums text-red-400">−{fmt2(displayVal, baseCurrency)}</span>
               <button type="button" onClick={() => setEditingField(field)} className="text-gray-500 hover:text-gray-300 text-xs" title="Override">✏</button>
               {isManual && (
-                <button type="button" onClick={() => onOverrideChange(field, '')} className="text-gray-600 hover:text-gray-400 text-xs" title="Reset to calculated">↺</button>
+                <button type="button" onClick={() => onOverrideChange(field, '')} className="text-gray-500 hover:text-gray-400 text-xs" title="Reset to calculated">↺</button>
               )}
             </>
           )}

@@ -65,7 +65,7 @@ export function HouseholdsTab() {
                 </div>
                 <Link
                   to={`/households/${hh.id}`}
-                  className="text-gray-600 hover:text-gray-400 transition-colors"
+                  className="text-gray-500 hover:text-gray-400 transition-colors"
                 >
                   <House size={18} />
                 </Link>

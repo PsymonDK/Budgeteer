@@ -78,60 +78,60 @@ export function TaxCardSection({ jobId: _jobId, cards, isExpanded, onToggle, sho
               <p className="text-xs font-medium text-gray-300 mb-2">{editingCardId ? 'Edit tax card settings' : 'New tax card settings'}</p>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Effective from</label>
-                  <input type="date" value={form.effectiveFrom} onChange={(e) => onFormChange({ ...form, effectiveFrom: e.target.value })}
+                  <label htmlFor="tax-card-section-effective-from" className="block text-xs text-gray-400 mb-1">Effective from</label>
+                  <input id="tax-card-section-effective-from" type="date" value={form.effectiveFrom} onChange={(e) => onFormChange({ ...form, effectiveFrom: e.target.value })}
                     required className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Trækprocent (%)</label>
-                  <input type="number" value={form.traekprocent} onChange={(e) => onFormChange({ ...form, traekprocent: e.target.value })}
+                  <label htmlFor="tax-card-section-tr-kprocent" className="block text-xs text-gray-400 mb-1">Trækprocent (%)</label>
+                  <input id="tax-card-section-tr-kprocent" type="number" value={form.traekprocent} onChange={(e) => onFormChange({ ...form, traekprocent: e.target.value })}
                     required min="0" max="100" step="0.01" placeholder="38.00"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Personfradrag / month</label>
-                  <input type="number" value={form.personfradragMonthly} onChange={(e) => onFormChange({ ...form, personfradragMonthly: e.target.value })}
+                  <label htmlFor="tax-card-section-personfradrag-month" className="block text-xs text-gray-400 mb-1">Personfradrag / month</label>
+                  <input id="tax-card-section-personfradrag-month" type="number" value={form.personfradragMonthly} onChange={(e) => onFormChange({ ...form, personfradragMonthly: e.target.value })}
                     required min="0" step="0.01" placeholder="3875"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Pension employee %</label>
-                  <input type="number" value={form.pensionEmployeePct} onChange={(e) => onFormChange({ ...form, pensionEmployeePct: e.target.value })}
+                  <label htmlFor="tax-card-section-pension-employee" className="block text-xs text-gray-400 mb-1">Pension employee %</label>
+                  <input id="tax-card-section-pension-employee" type="number" value={form.pensionEmployeePct} onChange={(e) => onFormChange({ ...form, pensionEmployeePct: e.target.value })}
                     min="0" max="100" step="0.01" placeholder="4.00"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Pension employer %</label>
-                  <input type="number" value={form.pensionEmployerPct} onChange={(e) => onFormChange({ ...form, pensionEmployerPct: e.target.value })}
+                  <label htmlFor="tax-card-section-pension-employer" className="block text-xs text-gray-400 mb-1">Pension employer %</label>
+                  <input id="tax-card-section-pension-employer" type="number" value={form.pensionEmployerPct} onChange={(e) => onFormChange({ ...form, pensionEmployerPct: e.target.value })}
                     min="0" max="100" step="0.01" placeholder="8.00"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">ATP override (DKK)</label>
-                  <input type="number" value={form.atpAmount} onChange={(e) => onFormChange({ ...form, atpAmount: e.target.value })}
+                  <label htmlFor="tax-card-section-atp-override-dkk" className="block text-xs text-gray-400 mb-1">ATP override (DKK)</label>
+                  <input id="tax-card-section-atp-override-dkk" type="number" value={form.atpAmount} onChange={(e) => onFormChange({ ...form, atpAmount: e.target.value })}
                     min="0" step="0.01" placeholder="99 (default)"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Municipality <span className="text-gray-600">(optional)</span></label>
-                <input type="text" value={form.municipality} onChange={(e) => onFormChange({ ...form, municipality: e.target.value })}
+                <label htmlFor="tax-card-section-municipality" className="block text-xs text-gray-400 mb-1">Municipality <span className="text-gray-500">(optional)</span></label>
+                <input id="tax-card-section-municipality" type="text" value={form.municipality} onChange={(e) => onFormChange({ ...form, municipality: e.target.value })}
                   placeholder="e.g. Copenhagen"
                   className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
               </div>
               {/* Bruttolønsordning */}
               <div>
-                <label className="block text-xs text-gray-400 mb-1">Bruttolønsordning items</label>
+                <label htmlFor="tax-card-section-bruttol-nsordning-items" className="block text-xs text-gray-400 mb-1">Bruttolønsordning items</label>
                 {form.bruttoItems.map((item, idx) => (
                   <div key={idx} className="flex gap-2 mb-2">
-                    <input type="text" value={item.label} onChange={(e) => { const items = [...form.bruttoItems]; items[idx] = { ...items[idx], label: e.target.value }; onFormChange({ ...form, bruttoItems: items }) }}
+                    <input id="tax-card-section-bruttol-nsordning-items" type="text" value={item.label} onChange={(e) => { const items = [...form.bruttoItems]; items[idx] = { ...items[idx], label: e.target.value }; onFormChange({ ...form, bruttoItems: items }) }}
                       placeholder="Label (e.g. Phone)" className="flex-1 bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
-                    <input type="number" value={item.monthlyAmount} onChange={(e) => { const items = [...form.bruttoItems]; items[idx] = { ...items[idx], monthlyAmount: e.target.value }; onFormChange({ ...form, bruttoItems: items }) }}
+                    <input aria-label="Benefit amount per month" type="number" value={item.monthlyAmount} onChange={(e) => { const items = [...form.bruttoItems]; items[idx] = { ...items[idx], monthlyAmount: e.target.value }; onFormChange({ ...form, bruttoItems: items }) }}
                       placeholder="Amount" min="0" step="0.01" className="w-28 bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400" />
                     <button type="button" onClick={() => onFormChange({ ...form, bruttoItems: form.bruttoItems.filter((_, i) => i !== idx) })}
-                      className="text-red-500 hover:text-red-400 text-sm px-1">×</button>
+                      className="text-red-400 hover:text-red-300 text-sm px-1">×</button>
                   </div>
                 ))}
                 <button type="button" onClick={() => onFormChange({ ...form, bruttoItems: [...form.bruttoItems, { label: '', monthlyAmount: '' }] })}

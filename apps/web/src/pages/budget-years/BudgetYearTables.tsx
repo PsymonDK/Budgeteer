@@ -41,7 +41,7 @@ export function RegularYearsTable({ householdId, years: regularYears, isAdmin, c
       {(by.status === 'ACTIVE' || by.status === 'FUTURE') && (
         <button
           onClick={() => onRetire(by)}
-          className="text-xs text-amber-600 hover:text-amber-400 transition-colors"
+          className="text-xs text-amber-400 hover:text-amber-300 transition-colors"
         >
           Retire
         </button>
@@ -50,13 +50,13 @@ export function RegularYearsTable({ householdId, years: regularYears, isAdmin, c
         <>
           <button
             onClick={() => onPromote(by)}
-            className="text-xs text-green-600 hover:text-green-400 transition-colors"
+            className="text-xs text-green-400 hover:text-green-300 transition-colors"
           >
             Restore
           </button>
           <button
             onClick={() => onDelete(by)}
-            className="text-xs text-red-600 hover:text-red-400 transition-colors"
+            className="text-xs text-red-400 hover:text-red-300 transition-colors"
           >
             Delete
           </button>
@@ -148,13 +148,13 @@ export function SimulationsTable({ householdId, simulations, canCreate, onNewSim
       </button>
       <button
         onClick={() => onPromote(by)}
-        className="text-xs text-green-600 hover:text-green-400 transition-colors"
+        className="text-xs text-green-400 hover:text-green-300 transition-colors"
       >
         Promote
       </button>
       <button
         onClick={() => onDelete(by)}
-        className="text-xs text-red-600 hover:text-red-400 transition-colors"
+        className="text-xs text-red-400 hover:text-red-300 transition-colors"
       >
         Delete
       </button>
@@ -175,7 +175,7 @@ export function SimulationsTable({ householdId, simulations, canCreate, onNewSim
         )}
       </div>
       {simulations.length === 0 ? (
-        <div className="text-gray-600 text-sm py-8 text-center bg-gray-900 border border-gray-800 rounded-xl">
+        <div className="text-gray-500 text-sm py-8 text-center bg-gray-900 border border-gray-800 rounded-xl">
           No simulations charted. Copy a budget year and choose "Simulation" to create one.
         </div>
       ) : (

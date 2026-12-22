@@ -109,7 +109,7 @@ export function HistoryPage() {
       {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : trends.length === 0 ? (
-        <div className="text-center py-20 text-gray-600">
+        <div className="text-center py-20 text-gray-500">
           <p>No voyages logged yet.</p>
         </div>
       ) : (
@@ -121,7 +121,7 @@ export function HistoryPage() {
               {allCategories.length > 0 && (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-gray-500">Expenses filter:</span>
-                  <select
+                  <select aria-label="Show expenses for category"
                     value={filterCategoryId}
                     onChange={(e) => setFilterCategoryId(e.target.value)}
                     className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -134,7 +134,7 @@ export function HistoryPage() {
                   {filterCategoryId && (
                     <button
                       onClick={() => setFilterCategoryId('')}
-                      className="text-xs text-gray-600 hover:text-gray-400"
+                      className="text-xs text-gray-500 hover:text-gray-400"
                     >
                       Clear
                     </button>

@@ -24,7 +24,7 @@ export function AllocationsEditor({ job, households, allocations, fmt }: Allocat
             <div key={h.id} className="flex items-center gap-3">
               <span className="text-sm text-gray-300 w-44 truncate">{h.name}</span>
               <div className="flex items-center gap-2 flex-1">
-                <input type="number" value={pctStr}
+                <input aria-label="Allocation percentage" type="number" value={pctStr}
                   onChange={(e) => setAllocation(job.id, h.id, e.target.value)}
                   min="0" max="999" step="1"
                   className="w-20 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400 tabular-nums" />

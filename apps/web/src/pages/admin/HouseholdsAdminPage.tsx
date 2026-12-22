@@ -57,7 +57,7 @@ export function HouseholdsAdminPage() {
       cell: (h) => (
         <span className="inline-flex items-center justify-end gap-4">
           <Link to={`/households/${h.id}`} className="text-xs text-gray-400 hover:text-white transition-colors">View</Link>
-          <button onClick={() => { setConfirmDelete(h); setDeleteError('') }} className="text-xs text-red-500 hover:text-red-400 transition-colors">
+          <button onClick={() => { setConfirmDelete(h); setDeleteError('') }} className="text-xs text-red-400 hover:text-red-300 transition-colors">
             Delete
           </button>
         </span>

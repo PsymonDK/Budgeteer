@@ -181,8 +181,8 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
 
         <form onSubmit={handleProfileSubmit} className="space-y-4 max-w-sm">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Name</label>
-            <input
+            <label htmlFor="profile-tab-name" className="block text-xs font-medium text-gray-400 mb-1">Name</label>
+            <input id="profile-tab-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -190,8 +190,8 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Email</label>
-            <input
+            <label htmlFor="profile-tab-email" className="block text-xs font-medium text-gray-400 mb-1">Email</label>
+            <input id="profile-tab-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -200,10 +200,10 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
           </div>
           {showPasswordConfirm && (
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
+              <label htmlFor="profile-tab-confirm-current-password" className="block text-xs font-medium text-gray-400 mb-1">
                 Confirm current password <span className="text-amber-400">(required to change email)</span>
               </label>
-              <input
+              <input id="profile-tab-confirm-current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -258,8 +258,8 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
           </div>
           <InstallAppSetting />
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Preferred currency</label>
-            <select
+            <label htmlFor="profile-tab-preferred-currency" className="block text-xs font-medium text-gray-400 mb-1">Preferred currency</label>
+            <select id="profile-tab-preferred-currency"
               value={prefs?.preferredCurrency ?? 'DKK'}
               onChange={(e) => handlePrefChange('preferredCurrency', e.target.value)}
               className={inputClass}
@@ -278,8 +278,8 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Default household</label>
-            <select
+            <label htmlFor="profile-tab-default-household" className="block text-xs font-medium text-gray-400 mb-1">Default household</label>
+            <select id="profile-tab-default-household"
               value={prefs?.defaultHouseholdId ?? ''}
               onChange={(e) => handlePrefChange('defaultHouseholdId', e.target.value || null)}
               className={inputClass}
@@ -306,7 +306,7 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     handlePrefChange(field, e.target.checked)
                   }
-                  className="w-4 h-4 rounded accent-amber-400"
+                  className="rounded accent-amber-400"
                 />
                 <span className="text-sm text-gray-300">{label}</span>
               </label>
@@ -322,7 +322,7 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                   handlePrefChange('showDashboardSparklines', e.target.checked)
                 }
-                className="w-4 h-4 rounded accent-amber-400"
+                className="rounded accent-amber-400"
               />
               <span className="text-sm text-gray-300">Show sparkline charts on dashboard tiles</span>
             </label>

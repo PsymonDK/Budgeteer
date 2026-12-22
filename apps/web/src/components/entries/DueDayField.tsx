@@ -17,7 +17,7 @@ export function DueDayField({ value, frequency, onChange }: DueDayFieldProps) {
   return (
     <div>
       <label htmlFor="due-day" className="block text-xs font-medium text-gray-400 mb-1">
-        Due day <span className="text-gray-600">(optional)</span>
+        Due day <span className="text-gray-500">(optional)</span>
       </label>
       <input
         id="due-day"

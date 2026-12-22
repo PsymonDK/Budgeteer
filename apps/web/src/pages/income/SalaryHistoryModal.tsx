@@ -54,7 +54,7 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
                   <button
                     onClick={() => deleteSalaryMutation.mutate(r.id)}
                     disabled={deleteSalaryMutation.isPending}
-                    className="text-xs text-red-500 hover:text-red-400 transition-colors"
+                    className="text-xs text-red-400 hover:text-red-300 transition-colors"
                   >Delete</button>
                 </td>
               </tr>
@@ -69,25 +69,25 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
       <form onSubmit={handleSalarySubmit} className="space-y-3">
         <div className={`grid gap-3 ${salaryJob?.country === 'DK' ? 'grid-cols-3' : 'grid-cols-4'}`}>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
-            <input type="date" value={salaryForm.effectiveFrom} onChange={(e) => setSalaryForm({ ...salaryForm, effectiveFrom: e.target.value })}
+            <label htmlFor="salary-history-modal-effective-from" className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
+            <input id="salary-history-modal-effective-from" type="date" value={salaryForm.effectiveFrom} onChange={(e) => setSalaryForm({ ...salaryForm, effectiveFrom: e.target.value })}
               required className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
-            <input type="number" value={salaryForm.grossAmount} onChange={(e) => setSalaryForm({ ...salaryForm, grossAmount: e.target.value })}
+            <label htmlFor="salary-history-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
+            <input id="salary-history-modal-gross-month" type="number" value={salaryForm.grossAmount} onChange={(e) => setSalaryForm({ ...salaryForm, grossAmount: e.target.value })}
               required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
           </div>
           {salaryJob?.country !== 'DK' && (
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Net / month</label>
-              <input type="number" value={salaryForm.netAmount} onChange={(e) => setSalaryForm({ ...salaryForm, netAmount: e.target.value })}
+              <label htmlFor="salary-history-modal-net-month" className="block text-xs font-medium text-gray-400 mb-1">Net / month</label>
+              <input id="salary-history-modal-net-month" type="number" value={salaryForm.netAmount} onChange={(e) => setSalaryForm({ ...salaryForm, netAmount: e.target.value })}
                 required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Currency</label>
-            <select value={salaryForm.currencyCode} onChange={(e) => setSalaryForm({ ...salaryForm, currencyCode: e.target.value })}
+            <label htmlFor="salary-history-modal-currency" className="block text-xs font-medium text-gray-400 mb-1">Currency</label>
+            <select id="salary-history-modal-currency" value={salaryForm.currencyCode} onChange={(e) => setSalaryForm({ ...salaryForm, currencyCode: e.target.value })}
               className={inputClass}>
               <option value={baseCurrency}>{baseCurrency}</option>
               {currencies.filter((c) => c.code !== baseCurrency).map((c) => (

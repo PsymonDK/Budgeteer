@@ -133,7 +133,7 @@ export function AppShell({ context, actions, sections = [], footerItems = [], ta
           </Link>
           {context && (
             <div className="min-w-0 flex items-center gap-3">
-              <span className="hidden sm:inline text-gray-600">/</span>
+              <span className="hidden sm:inline text-gray-500">/</span>
               {context}
             </div>
           )}

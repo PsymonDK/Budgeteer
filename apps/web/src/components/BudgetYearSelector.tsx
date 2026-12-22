@@ -22,7 +22,7 @@ export function BudgetYearSelector({ budgetYears, activeBudgetYear, onSelect, is
           {activeBudgetYear ? yearLabel(activeBudgetYear) : ''}
         </StatusBadge>
       ) : (
-        <select
+        <select aria-label="Budget year"
           value={activeBudgetYear?.id ?? ''}
           onChange={(e) => onSelect(e.target.value)}
           className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-gray-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -33,7 +33,7 @@ export function BudgetYearSelector({ budgetYears, activeBudgetYear, onSelect, is
         </select>
       )}
       {isReadOnly && (
-        <span className="text-xs text-gray-600 italic">Read-only (retired)</span>
+        <span className="text-xs text-gray-500 italic">Read-only (retired)</span>
       )}
     </div>
   )

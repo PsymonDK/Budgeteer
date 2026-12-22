@@ -191,8 +191,8 @@ export function CurrenciesAdminPage() {
         <Modal title="Add currency" onClose={() => setAddOpen(false)} size="sm">
           <form onSubmit={handleAdd} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Currency code</label>
-              <input
+              <label htmlFor="currencies-admin-page-currency-code" className="block text-sm text-gray-400 mb-1">Currency code</label>
+              <input id="currencies-admin-page-currency-code"
                 className={inputClass}
                 placeholder="e.g. EUR"
                 value={addCode}
@@ -203,8 +203,8 @@ export function CurrenciesAdminPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="currencies-admin-page-name" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="currencies-admin-page-name"
                 className={inputClass}
                 placeholder="e.g. Euro"
                 value={addName}
@@ -213,8 +213,8 @@ export function CurrenciesAdminPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Initial conversion rate</label>
-              <input
+              <label htmlFor="currencies-admin-page-initial-conversion-rate" className="block text-sm text-gray-400 mb-1">Initial conversion rate</label>
+              <input id="currencies-admin-page-initial-conversion-rate"
                 className={inputClass}
                 type="number"
                 step="any"
@@ -243,8 +243,8 @@ export function CurrenciesAdminPage() {
         <Modal title={`Edit ${editTarget.code}`} onClose={() => setEditTarget(null)} size="sm">
           <form onSubmit={handleEdit} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="currencies-admin-page-name-2" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="currencies-admin-page-name-2"
                 className={inputClass}
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
@@ -254,8 +254,8 @@ export function CurrenciesAdminPage() {
             </div>
             {!editTarget.isBase && (
               <div>
-                <label className="block text-sm text-gray-400 mb-1">Conversion rate</label>
-                <input
+                <label htmlFor="currencies-admin-page-conversion-rate" className="block text-sm text-gray-400 mb-1">Conversion rate</label>
+                <input id="currencies-admin-page-conversion-rate"
                   className={inputClass}
                   type="number"
                   step="any"

@@ -14,7 +14,7 @@ export function EmptyState({ icon, title, aside, action, compact = false }: {
 }) {
   return (
     <div className={`flex flex-col items-center text-center gap-2 border border-dashed border-gray-700 rounded-xl px-6 ${compact ? 'py-8' : 'py-14'}`}>
-      {icon && <div className="text-gray-600 mb-1" aria-hidden="true">{icon}</div>}
+      {icon && <div className="text-gray-500 mb-1" aria-hidden="true">{icon}</div>}
       <p className="text-sm font-semibold text-gray-200">{title}</p>
       {aside && <p className="font-serif italic text-sm text-gray-400 max-w-prose">{aside}</p>}
       {action && <div className="mt-2">{action}</div>}

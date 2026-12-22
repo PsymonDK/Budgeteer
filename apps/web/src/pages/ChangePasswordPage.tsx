@@ -66,8 +66,8 @@ export function ChangePasswordPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Current password</label>
-              <input
+              <label htmlFor="change-password-page-current-password" className="block text-xs font-medium text-gray-400 mb-1">Current password</label>
+              <input id="change-password-page-current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -77,8 +77,8 @@ export function ChangePasswordPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">New password</label>
-              <input
+              <label htmlFor="change-password-page-new-password" className="block text-xs font-medium text-gray-400 mb-1">New password</label>
+              <input id="change-password-page-new-password"
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -89,8 +89,8 @@ export function ChangePasswordPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Confirm new password</label>
-              <input
+              <label htmlFor="change-password-page-confirm-new-password" className="block text-xs font-medium text-gray-400 mb-1">Confirm new password</label>
+              <input id="change-password-page-confirm-new-password"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

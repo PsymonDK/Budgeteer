@@ -46,7 +46,7 @@ export function OverridesTab({ jobs, allJobsOverrides, fmt, overrideEditor, pays
                 </div>
 
                 {overrides.length === 0 ? (
-                  <p className="text-gray-600 text-sm">No overrides for this job.</p>
+                  <p className="text-gray-500 text-sm">No overrides for this job.</p>
                 ) : (
                   <div className="overflow-x-auto">
                   <table className="w-full text-sm min-w-[480px]">
@@ -81,7 +81,7 @@ export function OverridesTab({ jobs, allJobsOverrides, fmt, overrideEditor, pays
                           <td className="py-2 pr-4 text-gray-500 text-xs">{o.note ?? '—'}</td>
                           <td className="py-2">
                             <button onClick={() => setConfirmDeleteOverride({ jobId: job.id, overrideId: o.id })}
-                              className="text-xs text-red-500 hover:text-red-400 transition-colors">Delete</button>
+                              className="text-xs text-red-400 hover:text-red-300 transition-colors">Delete</button>
                           </td>
                         </tr>
                       ))}

@@ -230,7 +230,7 @@ function ReminderSummary({ reminders, leadDays }: { reminders: { stage: string }
     <p className="-mt-2 mb-4 text-sm" role="status">
       {parts.map((p, i) => (
         <span key={p.text}>
-          {i > 0 && <span className="text-gray-600"> · </span>}
+          {i > 0 && <span className="text-gray-500"> · </span>}
           <b className={`font-semibold ${p.className}`}>{p.n}</b> <span className="text-gray-400">{p.text}</span>
         </span>
       ))}
@@ -266,7 +266,7 @@ function TransferRow({ transfer, overdue, fmt, locked, onToggle }: {
           {transfer.status === 'ADJUSTED' && transfer.actualAmount && <> · {fmt(transfer.actualAmount)} transferred</>}
         </p>
       </div>
-      <span className={`text-sm tabular-nums ${paid ? 'text-gray-600' : 'text-gray-200'}`}>{fmt(transfer.amount)}</span>
+      <span className={`text-sm tabular-nums ${paid ? 'text-gray-500' : 'text-gray-200'}`}>{fmt(transfer.amount)}</span>
       <span className="w-6" aria-hidden="true" />
     </li>
   )
@@ -312,7 +312,7 @@ function ItemRow({ item, overdue = false, fmt, busy, readOnly, onChange }: {
             {dismissed && item.dismissReason && <> · {DISMISS_LABEL[item.dismissReason]}</>}
           </p>
         </div>
-        <span className={`text-sm tabular-nums ${closed || dismissed ? 'text-gray-600' : 'text-gray-200'}`}>{fmt(item.dueAmount)}</span>
+        <span className={`text-sm tabular-nums ${closed || dismissed ? 'text-gray-500' : 'text-gray-200'}`}>{fmt(item.dueAmount)}</span>
         {dismissed ? (
           <button
             type="button"

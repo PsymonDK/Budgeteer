@@ -50,7 +50,7 @@ function humanSchedule(cron: string): string {
 }
 
 function StatusBadge({ status }: { status: 'SUCCESS' | 'ERROR' | 'SKIPPED' | null }) {
-  if (!status) return <span className="text-gray-600 text-xs">Never run</span>
+  if (!status) return <span className="text-gray-500 text-xs">Never run</span>
   const styles = {
     SUCCESS: 'bg-green-900/50 text-green-300',
     ERROR: 'bg-red-900/50 text-red-300',
@@ -147,7 +147,7 @@ export function AutomationsAdminPage() {
       {isLoadingError ? null : isLoading ? (
         <p className="text-gray-500">Loading…</p>
       ) : automations.length === 0 ? (
-        <p className="text-gray-600 text-sm">No automations registered.</p>
+        <p className="text-gray-500 text-sm">No automations registered.</p>
       ) : (
         <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
@@ -177,14 +177,18 @@ export function AutomationsAdminPage() {
                   </td>
                   <td className="px-4 py-3">
                     <button
+                      type="button"
+                      role="switch"
+                      aria-checked={a.isEnabled}
+                      aria-label={`Run for ${a.household.name}`}
                       onClick={() => handleToggle(a)}
-                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                      className={`relative inline-flex h-6 w-10 items-center rounded-full transition-colors ${
                         a.isEnabled ? 'bg-amber-500' : 'bg-gray-700'
                       }`}
                     >
                       <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-[#fff] transition-transform ${
-                          a.isEnabled ? 'translate-x-4' : 'translate-x-1'
+                        className={`inline-block h-4 w-4 transform rounded-full bg-[#fff] transition-transform ${
+                          a.isEnabled ? 'translate-x-5' : 'translate-x-1'
                         }`}
                       />
                     </button>
@@ -232,7 +236,7 @@ export function AutomationsAdminPage() {
             </div>
             <div className="overflow-y-auto flex-1">
               {runsModal.runs.length === 0 ? (
-                <p className="text-gray-600 text-sm text-center py-8">No runs recorded yet.</p>
+                <p className="text-gray-500 text-sm text-center py-8">No runs recorded yet.</p>
               ) : (
                 <table className="w-full text-sm">
                   <thead>

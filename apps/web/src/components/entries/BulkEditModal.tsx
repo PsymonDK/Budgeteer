@@ -44,8 +44,8 @@ export function BulkEditModal({
       <form onSubmit={onSubmit} className="space-y-4">
         {showCategory && (
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Category</label>
-            <select
+            <label htmlFor="bulk-edit-modal-category" className="block text-xs font-medium text-gray-400 mb-1">Category</label>
+            <select id="bulk-edit-modal-category"
               value={form.categoryId}
               onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
               className={inputClass}
@@ -60,8 +60,8 @@ export function BulkEditModal({
         )}
         {hasAccounts && (
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Account</label>
-            <AccountSelect
+            <label htmlFor="bulk-edit-account" className="block text-xs font-medium text-gray-400 mb-1">Account</label>
+            <AccountSelect id="bulk-edit-account"
               value={form.accountId}
               onChange={(v) => setForm({ ...form, accountId: v })}
               personal={personalAccounts}

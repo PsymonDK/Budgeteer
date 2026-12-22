@@ -27,7 +27,7 @@ export function HouseholdCard({ household: h, onClick, fmt, periodLabel }: { hou
                 {h.budgetYear.year} · {h.budgetYear.status}
               </StatusBadge>
             )}
-            {!h.budgetYear && <span className="text-xs text-gray-600">No active budget</span>}
+            {!h.budgetYear && <span className="text-xs text-gray-500">No active budget</span>}
           </div>
           <div className="grid grid-cols-2 @xl:grid-cols-4 gap-x-6 gap-y-1.5">
             <Stat label={`Income ${periodLabel}`} value={h.monthlyGrossIncome} subLabel="Net" subValue={h.monthlyIncome} color="text-gray-200" fmt={fmt} />
@@ -51,7 +51,7 @@ export function HouseholdCard({ household: h, onClick, fmt, periodLabel }: { hou
           )}
         </div>
         <div className="flex flex-col items-end gap-2 flex-shrink-0">
-          <ArrowRight size={16} className="text-gray-600 group-hover:text-gray-400 transition-colors mt-1" />
+          <ArrowRight size={16} className="text-gray-500 group-hover:text-gray-400 transition-colors mt-1" />
           <span className="text-xs text-gray-500">{h.memberCount} {h.memberCount === 1 ? 'member' : 'members'}</span>
         </div>
       </div>
@@ -67,7 +67,7 @@ function Stat({ label, value, subLabel, subValue, color, fmt }: {
       <p className="text-xs text-gray-500">{label}</p>
       <p className={`text-sm font-medium ${color}`}>{fmt(value)}</p>
       {subLabel && subValue !== undefined && (
-        <p className="text-xs text-gray-600">{subLabel}: {fmt(subValue)}</p>
+        <p className="text-xs text-gray-500">{subLabel}: {fmt(subValue)}</p>
       )}
     </div>
   )

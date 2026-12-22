@@ -20,13 +20,13 @@ export function OverrideModal({ editor, jobs, baseCurrency }: { editor: Override
       <form onSubmit={handleOverrideSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Year</label>
-            <input type="number" value={overrideForm.year} onChange={(e) => setOverrideForm({ ...overrideForm, year: e.target.value })}
+            <label htmlFor="override-modal-year" className="block text-xs font-medium text-gray-400 mb-1">Year</label>
+            <input id="override-modal-year" type="number" value={overrideForm.year} onChange={(e) => setOverrideForm({ ...overrideForm, year: e.target.value })}
               required min="2000" max="2100" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Month</label>
-            <select value={overrideForm.month} onChange={(e) => setOverrideForm({ ...overrideForm, month: e.target.value })} className={inputClass}>
+            <label htmlFor="override-modal-month" className="block text-xs font-medium text-gray-400 mb-1">Month</label>
+            <select id="override-modal-month" value={overrideForm.month} onChange={(e) => setOverrideForm({ ...overrideForm, month: e.target.value })} className={inputClass}>
               {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
             </select>
           </div>
@@ -34,22 +34,22 @@ export function OverrideModal({ editor, jobs, baseCurrency }: { editor: Override
         <div className={`grid gap-4 ${overrideJob?.country === 'DK' ? 'grid-cols-1' : 'grid-cols-2'}`}>
           <div className={overrideJob?.country === 'DK' ? 'grid grid-cols-2 gap-4' : ''}>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
-              <input type="number" value={overrideForm.grossAmount} onChange={(e) => setOverrideForm({ ...overrideForm, grossAmount: e.target.value })}
+              <label htmlFor="override-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
+              <input id="override-modal-gross-month" type="number" value={overrideForm.grossAmount} onChange={(e) => setOverrideForm({ ...overrideForm, grossAmount: e.target.value })}
                 required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
             </div>
             {overrideJob?.country !== 'DK' && (
               <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">Net / month</label>
-                <input type="number" value={overrideForm.netAmount} onChange={(e) => setOverrideForm({ ...overrideForm, netAmount: e.target.value })}
+                <label htmlFor="override-modal-net-month" className="block text-xs font-medium text-gray-400 mb-1">Net / month</label>
+                <input id="override-modal-net-month" type="number" value={overrideForm.netAmount} onChange={(e) => setOverrideForm({ ...overrideForm, netAmount: e.target.value })}
                   required={overrideJob?.country !== 'DK'} min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
               </div>
             )}
           </div>
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Note <span className="text-gray-600">(optional)</span></label>
-          <input type="text" value={overrideForm.note} onChange={(e) => setOverrideForm({ ...overrideForm, note: e.target.value })}
+          <label htmlFor="override-modal-note" className="block text-xs font-medium text-gray-400 mb-1">Note <span className="text-gray-500">(optional)</span></label>
+          <input id="override-modal-note" type="text" value={overrideForm.note} onChange={(e) => setOverrideForm({ ...overrideForm, note: e.target.value })}
             placeholder="e.g. Sick leave, parental leave" className={inputClass} />
         </div>
 

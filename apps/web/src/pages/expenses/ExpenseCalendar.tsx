@@ -57,11 +57,11 @@ export function ExpenseCalendar({ expenses, fmt, currency }: { expenses: Expense
               <td className="sticky left-0 z-10 bg-gray-950 group-hover:bg-gray-900 border-b border-r border-gray-800/60 px-3 py-2 transition-colors">
                 <div className="flex items-center gap-1.5">
                   {e.category.icon && (
-                    <CategoryIcon name={e.category.icon} size={12} className="text-gray-600 shrink-0" />
+                    <CategoryIcon name={e.category.icon} size={12} className="text-gray-500 shrink-0" />
                   )}
                   <span className="text-gray-200 truncate max-w-[140px]" title={e.label}>{e.label}</span>
                   {RECURRING_FREQS.has(e.frequency) && (
-                    <span className="text-gray-600 shrink-0" title="Monthly recurring">↻</span>
+                    <span className="text-gray-500 shrink-0" title="Monthly recurring">↻</span>
                   )}
                 </div>
               </td>

@@ -98,7 +98,7 @@ export function ReminderPreferencesCard() {
           {allowed.email && form.reminderEmail && (
             <div className="pl-7">
               <label htmlFor="me-email-address" className="block text-xs font-medium text-gray-400 mb-1">
-                Send to <span className="text-gray-600">(optional)</span>
+                Send to <span className="text-gray-500">(optional)</span>
               </label>
               <input
                 id="me-email-address"

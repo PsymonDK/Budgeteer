@@ -42,7 +42,7 @@ export function CategoryFilter({ categories, selected, onChange }: CategoryFilte
       {selected.size > 0 && (
         <button
           onClick={() => onChange(new Set())}
-          className="text-xs px-2 text-gray-600 hover:text-gray-400 transition-colors"
+          className="text-xs px-2 text-gray-500 hover:text-gray-400 transition-colors"
         >
           Clear
         </button>

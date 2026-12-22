@@ -156,8 +156,8 @@ export function PayslipImportModal({ jobId, jobName, onClose, onExtracted }: Pay
             Download template (CSV)
           </button>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Upload completed CSV</label>
-            <input ref={csvInputRef} type="file" accept=".csv,text/csv" onChange={handleCsvFile}
+            <label htmlFor="payslip-import-modal-upload-completed-csv" className="block text-xs font-medium text-gray-400 mb-1">Upload completed CSV</label>
+            <input id="payslip-import-modal-upload-completed-csv" ref={csvInputRef} type="file" accept=".csv,text/csv" onChange={handleCsvFile}
               className="block w-full text-sm text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-gray-700 file:text-gray-300 hover:file:bg-gray-600 cursor-pointer" />
           </div>
           <FormError message={csvError} />
@@ -169,57 +169,57 @@ export function PayslipImportModal({ jobId, jobName, onClose, onExtracted }: Pay
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Year</label>
-              <input type="number" value={manYear} onChange={(e) => setManYear(e.target.value)} min="2000" max="2100" className={inputClass} />
+              <label htmlFor="payslip-import-modal-year" className="block text-xs font-medium text-gray-400 mb-1">Year</label>
+              <input id="payslip-import-modal-year" type="number" value={manYear} onChange={(e) => setManYear(e.target.value)} min="2000" max="2100" className={inputClass} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Month</label>
-              <select value={manMonth} onChange={(e) => setManMonth(e.target.value)} className={inputClass}>
+              <label htmlFor="payslip-import-modal-month" className="block text-xs font-medium text-gray-400 mb-1">Month</label>
+              <select id="payslip-import-modal-month" value={manMonth} onChange={(e) => setManMonth(e.target.value)} className={inputClass}>
                 {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
               </select>
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Employer <span className="text-gray-600">(optional)</span></label>
-            <input type="text" value={manEmployer} onChange={(e) => setManEmployer(e.target.value)} placeholder="Company A/S" className={inputClass} />
+            <label htmlFor="payslip-import-modal-employer" className="block text-xs font-medium text-gray-400 mb-1">Employer <span className="text-gray-500">(optional)</span></label>
+            <input id="payslip-import-modal-employer" type="text" value={manEmployer} onChange={(e) => setManEmployer(e.target.value)} placeholder="Company A/S" className={inputClass} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
-              <input type="number" value={manGross} onChange={(e) => setManGross(e.target.value)} min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
+              <label htmlFor="payslip-import-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
+              <input id="payslip-import-modal-gross-month" type="number" value={manGross} onChange={(e) => setManGross(e.target.value)} min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">Net pay (to bank)</label>
-              <input type="number" value={manNet} onChange={(e) => setManNet(e.target.value)} min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
+              <label htmlFor="payslip-import-modal-net-pay-to-bank" className="block text-xs font-medium text-gray-400 mb-1">Net pay (to bank)</label>
+              <input id="payslip-import-modal-net-pay-to-bank" type="number" value={manNet} onChange={(e) => setManNet(e.target.value)} min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Employer pension <span className="text-gray-600">(optional)</span></label>
-            <input type="number" value={manPensionEmployer} onChange={(e) => setManPensionEmployer(e.target.value)} min="0" step="0.01" placeholder="0.00" className={inputClass} />
+            <label htmlFor="payslip-import-modal-employer-pension" className="block text-xs font-medium text-gray-400 mb-1">Employer pension <span className="text-gray-500">(optional)</span></label>
+            <input id="payslip-import-modal-employer-pension" type="number" value={manPensionEmployer} onChange={(e) => setManPensionEmployer(e.target.value)} min="0" step="0.01" placeholder="0.00" className={inputClass} />
           </div>
 
           {/* Deduction lines */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-medium text-gray-400">Deduction lines</label>
+              <p className="text-xs font-medium text-gray-400">Deduction lines</p>
               <button type="button" onClick={addManualLine} className="text-xs text-amber-400 hover:text-amber-300 transition-colors">+ Add line</button>
             </div>
-            {manLines.length === 0 && <p className="text-xs text-gray-600">No lines added. Click &quot;+ Add line&quot; to start.</p>}
+            {manLines.length === 0 && <p className="text-xs text-gray-500">No lines added. Click &quot;+ Add line&quot; to start.</p>}
             <div className="space-y-2">
               {manLines.map((line, i) => (
                 <div key={i} className="grid grid-cols-[1fr_1fr_auto_auto] gap-2 items-center">
-                  <input type="text" value={line.label} onChange={(e) => updateManualLine(i, { label: e.target.value })}
+                  <input aria-label="Deduction name" type="text" value={line.label} onChange={(e) => updateManualLine(i, { label: e.target.value })}
                     placeholder="Label" className={`${inputClass} text-xs`} />
-                  <select value={line.type} onChange={(e) => updateManualLine(i, { type: e.target.value as PayslipLineType })}
+                  <select aria-label="Deduction type" value={line.type} onChange={(e) => updateManualLine(i, { type: e.target.value as PayslipLineType })}
                     className={`${inputClass} text-xs`}>
                     {(Object.keys(LINE_TYPE_LABELS) as PayslipLineType[]).map((t) => (
                       <option key={t} value={t}>{LINE_TYPE_LABELS[t]}</option>
                     ))}
                   </select>
-                  <input type="number" value={line.amount} onChange={(e) => updateManualLine(i, { amount: parseFloat(e.target.value) || 0 })}
+                  <input aria-label="Deduction amount" type="number" value={line.amount} onChange={(e) => updateManualLine(i, { amount: parseFloat(e.target.value) || 0 })}
                     min="0" step="0.01" placeholder="0.00" className={`${inputClass} text-xs w-24`} />
                   <button type="button" onClick={() => setManLines((prev) => prev.filter((_, idx) => idx !== i))}
-                    className="text-red-500 hover:text-red-400 text-xs px-1 transition-colors">✕</button>
+                    className="text-red-400 hover:text-red-300 text-xs px-1 transition-colors">✕</button>
                 </div>
               ))}
             </div>
@@ -249,8 +249,8 @@ export function PayslipImportModal({ jobId, jobName, onClose, onExtracted }: Pay
           {aiConsent && (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">Upload payslip (PDF, PNG, or JPEG)</label>
-                <input type="file" accept=".pdf,image/png,image/jpeg" onChange={(e) => setAiFile(e.target.files?.[0] ?? null)}
+                <label htmlFor="payslip-import-modal-upload-payslip-pdf-png-or-jpeg" className="block text-xs font-medium text-gray-400 mb-1">Upload payslip (PDF, PNG, or JPEG)</label>
+                <input id="payslip-import-modal-upload-payslip-pdf-png-or-jpeg" type="file" accept=".pdf,image/png,image/jpeg" onChange={(e) => setAiFile(e.target.files?.[0] ?? null)}
                   className="block w-full text-sm text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-gray-700 file:text-gray-300 hover:file:bg-gray-600 cursor-pointer" />
               </div>
               <div className="flex items-center gap-3 text-xs text-gray-500">
@@ -259,8 +259,8 @@ export function PayslipImportModal({ jobId, jobName, onClose, onExtracted }: Pay
                 <div className="flex-1 h-px bg-gray-800" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">Paste payslip text</label>
-                <textarea value={aiText} onChange={(e) => setAiText(e.target.value)} rows={6}
+                <label htmlFor="payslip-import-modal-paste-payslip-text" className="block text-xs font-medium text-gray-400 mb-1">Paste payslip text</label>
+                <textarea id="payslip-import-modal-paste-payslip-text" value={aiText} onChange={(e) => setAiText(e.target.value)} rows={6}
                   placeholder="Copy and paste the text content of your payslip here..."
                   className={`${inputClass} resize-y text-xs font-mono`} />
               </div>

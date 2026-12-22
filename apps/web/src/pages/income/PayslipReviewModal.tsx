@@ -102,18 +102,18 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
         {/* Period & employer */}
         <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Year</label>
-            <input type="number" value={year} onChange={(e) => setYear(parseInt(e.target.value) || year)}
+            <label htmlFor="payslip-review-modal-year" className="block text-xs font-medium text-gray-400 mb-1">Year</label>
+            <input id="payslip-review-modal-year" type="number" value={year} onChange={(e) => setYear(parseInt(e.target.value) || year)}
               min="2000" max="2100" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Month</label>
-            <select value={month} onChange={(e) => setMonth(parseInt(e.target.value))} className={inputClass}>
+            <label htmlFor="payslip-review-modal-month" className="block text-xs font-medium text-gray-400 mb-1">Month</label>
+            <select id="payslip-review-modal-month" value={month} onChange={(e) => setMonth(parseInt(e.target.value))} className={inputClass}>
               {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
+            <label htmlFor="payslip-review-modal-employer" className="block text-xs font-medium text-gray-400 mb-1">
               Employer
               {extraction.confidence !== 'high' && (
                 <span className={`ml-2 text-xs px-1.5 py-0.5 rounded ${extraction.confidence === 'medium' ? 'bg-yellow-900/50 text-yellow-300' : 'bg-red-900/50 text-red-300'}`}>
@@ -121,30 +121,30 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
                 </span>
               )}
             </label>
-            <input type="text" value={employer} onChange={(e) => setEmployer(e.target.value)} className={inputClass} />
+            <input id="payslip-review-modal-employer" type="text" value={employer} onChange={(e) => setEmployer(e.target.value)} className={inputClass} />
           </div>
         </div>
 
         {/* Gross / net */}
         <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3 items-end">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
-            <input type="number" value={gross} onChange={(e) => setGross(parseFloat(e.target.value) || 0)}
+            <label htmlFor="payslip-review-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
+            <input id="payslip-review-modal-gross-month" type="number" value={gross} onChange={(e) => setGross(parseFloat(e.target.value) || 0)}
               min="0.01" step="0.01" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
+            <label htmlFor="payslip-review-modal-net-pay-to-bank" className="block text-xs font-medium text-gray-400 mb-1">
               Net pay (to bank)
               <span className={`ml-2 text-xs ${netValid ? 'text-green-400' : 'text-amber-400'}`}>
                 {netValid ? '✓ balanced' : `⚠ off by ${netDiff.toFixed(2)}`}
               </span>
             </label>
-            <input type="number" value={net} onChange={(e) => setNet(parseFloat(e.target.value) || 0)}
+            <input id="payslip-review-modal-net-pay-to-bank" type="number" value={net} onChange={(e) => setNet(parseFloat(e.target.value) || 0)}
               min="0.01" step="0.01" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Employer pension / month</label>
-            <input type="number" value={pensionEmployer} onChange={(e) => setPensionEmployer(parseFloat(e.target.value) || 0)}
+            <label htmlFor="payslip-review-modal-employer-pension-month" className="block text-xs font-medium text-gray-400 mb-1">Employer pension / month</label>
+            <input id="payslip-review-modal-employer-pension-month" type="number" value={pensionEmployer} onChange={(e) => setPensionEmployer(parseFloat(e.target.value) || 0)}
               min="0" step="0.01" className={inputClass} />
           </div>
         </div>
@@ -152,25 +152,25 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
         {/* Deduction lines */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-medium text-gray-400">Deduction lines</label>
+            <p className="text-xs font-medium text-gray-400">Deduction lines</p>
             <button type="button" onClick={addLine} className="text-xs text-amber-400 hover:text-amber-300 transition-colors">+ Add line</button>
           </div>
-          {lines.length === 0 && <p className="text-xs text-gray-600">No deduction lines.</p>}
+          {lines.length === 0 && <p className="text-xs text-gray-500">No deduction lines.</p>}
           <div className="space-y-2">
             {lines.map((line, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_auto_auto] gap-2 items-center">
-                <input type="text" value={line.label} onChange={(e) => updateLine(i, { label: e.target.value })}
+                <input aria-label="Deduction name" type="text" value={line.label} onChange={(e) => updateLine(i, { label: e.target.value })}
                   placeholder="Label" className={`${inputClass} text-xs`} />
-                <select value={line.type} onChange={(e) => updateLine(i, { type: e.target.value as PayslipLineType })}
+                <select aria-label="Deduction type" value={line.type} onChange={(e) => updateLine(i, { type: e.target.value as PayslipLineType })}
                   className={`${inputClass} text-xs`}>
                   {(Object.keys(LINE_TYPE_LABELS) as PayslipLineType[]).map((t) => (
                     <option key={t} value={t}>{LINE_TYPE_LABELS[t]}</option>
                   ))}
                 </select>
-                <input type="number" value={line.amount} onChange={(e) => updateLine(i, { amount: parseFloat(e.target.value) || 0 })}
+                <input aria-label="Deduction amount" type="number" value={line.amount} onChange={(e) => updateLine(i, { amount: parseFloat(e.target.value) || 0 })}
                   min="0" step="0.01" className={`${inputClass} text-xs w-24`} />
                 <button type="button" onClick={() => deleteLine(i)}
-                  className="text-red-500 hover:text-red-400 text-xs px-1 transition-colors">✕</button>
+                  className="text-red-400 hover:text-red-300 text-xs px-1 transition-colors">✕</button>
               </div>
             ))}
           </div>
@@ -218,18 +218,18 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
               {/* Pension % — derived, editable */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">
-                    Pension employee % <span className="text-gray-600 font-normal">(derived from payslip)</span>
+                  <label htmlFor="payslip-review-modal-pension-employee" className="block text-xs font-medium text-gray-400 mb-1">
+                    Pension employee % <span className="text-gray-500 font-normal">(derived from payslip)</span>
                   </label>
-                  <input type="number" value={tcPensionEmployeePct}
+                  <input id="payslip-review-modal-pension-employee" type="number" value={tcPensionEmployeePct}
                     onChange={(e) => setTcPensionEmployeePct(e.target.value)}
                     min="0" max="100" step="0.01" placeholder="e.g. 3.00" className={inputClass} />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">
-                    Pension employer % <span className="text-gray-600 font-normal">(derived from employer pension)</span>
+                  <label htmlFor="payslip-review-modal-pension-employer" className="block text-xs font-medium text-gray-400 mb-1">
+                    Pension employer % <span className="text-gray-500 font-normal">(derived from employer pension)</span>
                   </label>
-                  <input type="number" value={tcPensionEmployerPct}
+                  <input id="payslip-review-modal-pension-employer" type="number" value={tcPensionEmployerPct}
                     onChange={(e) => setTcPensionEmployerPct(e.target.value)}
                     min="0" max="100" step="0.01" placeholder="e.g. 10.00" className={inputClass} />
                 </div>
@@ -238,16 +238,16 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
               {/* ATP */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">
-                    ATP / month <span className="text-gray-600 font-normal">(derived from payslip)</span>
+                  <label htmlFor="payslip-review-modal-atp-month" className="block text-xs font-medium text-gray-400 mb-1">
+                    ATP / month <span className="text-gray-500 font-normal">(derived from payslip)</span>
                   </label>
-                  <input type="number" value={tcAtpAmount}
+                  <input id="payslip-review-modal-atp-month" type="number" value={tcAtpAmount}
                     onChange={(e) => setTcAtpAmount(e.target.value)}
                     min="0" step="0.01" placeholder="e.g. 99.00" className={inputClass} />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
-                  <input type="date" value={effectiveFrom} readOnly
+                  <label htmlFor="payslip-review-modal-effective-from" className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
+                  <input id="payslip-review-modal-effective-from" type="date" value={effectiveFrom} readOnly
                     className={`${inputClass} text-gray-400 cursor-default`} />
                 </div>
               </div>
@@ -255,15 +255,15 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
               {/* Trækprocent & personfradrag — must be entered manually */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">
+                  <label htmlFor="payslip-review-modal-tr-kprocent" className="block text-xs font-medium text-gray-400 mb-1">
                     Trækprocent % <span className="text-red-400">*</span>
                   </label>
-                  <input type="number" value={traekprocent} onChange={(e) => setTraekprocent(e.target.value)}
+                  <input id="payslip-review-modal-tr-kprocent" type="number" value={traekprocent} onChange={(e) => setTraekprocent(e.target.value)}
                     min="0" max="100" step="0.01" placeholder="e.g. 38.00" className={inputClass} />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1">Månedsfradrag (DKK)</label>
-                  <input type="number" value={personfradrag} onChange={(e) => setPersonfradrag(e.target.value)}
+                  <label htmlFor="payslip-review-modal-m-nedsfradrag-dkk" className="block text-xs font-medium text-gray-400 mb-1">Månedsfradrag (DKK)</label>
+                  <input id="payslip-review-modal-m-nedsfradrag-dkk" type="number" value={personfradrag} onChange={(e) => setPersonfradrag(e.target.value)}
                     min="0" step="0.01" className={inputClass} />
                 </div>
               </div>

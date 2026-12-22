@@ -60,7 +60,7 @@ export function WebhookFields({
       </div>
       <div>
         <label htmlFor={`${idPrefix}-secret`} className="block text-xs font-medium text-gray-400 mb-1">
-          {secretLabel} <span className="text-gray-600">(optional)</span>
+          {secretLabel} <span className="text-gray-500">(optional)</span>
         </label>
         <input
           id={`${idPrefix}-secret`} type="password" autoComplete="new-password"

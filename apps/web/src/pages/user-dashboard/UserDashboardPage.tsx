@@ -168,8 +168,8 @@ export function UserDashboardPage() {
         <Modal title="New household" onClose={() => setShowCreate(false)}>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Name</label>
-              <input
+              <label htmlFor="user-dashboard-page-name" className="block text-sm font-medium text-gray-300 mb-1">Name</label>
+              <input id="user-dashboard-page-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}

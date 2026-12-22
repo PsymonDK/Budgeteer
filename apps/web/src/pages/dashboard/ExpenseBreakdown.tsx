@@ -41,7 +41,7 @@ export function ExpenseList({ summary, expenses, expenseView, setExpenseView, ho
       </div>
 
       {summary.expenses.items.length === 0 ? (
-        <div className="flex-1 text-gray-600 text-sm py-8 text-center bg-gray-900 border border-gray-800 rounded-xl">
+        <div className="flex-1 text-gray-500 text-sm py-8 text-center bg-gray-900 border border-gray-800 rounded-xl">
           No expenses yet.{' '}
           <Link to={`/households/${householdId}/expenses`} className="text-amber-400 hover:text-amber-300">
             Add expenses →
@@ -65,7 +65,7 @@ export function ExpenseList({ summary, expenses, expenseView, setExpenseView, ho
                 <tr key={e.id} className="border-b border-gray-800 last:border-0 hover:bg-gray-800/40">
                   <td className="px-4 py-3 text-white">
                     {e.label}
-                    {e.notes && <span className="ml-1.5 text-gray-600 text-xs" title={e.notes}>📝</span>}
+                    {e.notes && <span className="ml-1.5 text-gray-500 text-xs" title={e.notes}>📝</span>}
                   </td>
                   <td className="px-4 py-3 text-gray-400">
                     <span className="flex items-center gap-1.5">
@@ -81,7 +81,7 @@ export function ExpenseList({ summary, expenses, expenseView, setExpenseView, ho
                       : (
                         <>
                           {fmt(e.amount)}
-                          <span className="text-gray-600 text-xs ml-1">{FREQ_LABELS[e.frequency] ?? e.frequency}</span>
+                          <span className="text-gray-500 text-xs ml-1">{FREQ_LABELS[e.frequency] ?? e.frequency}</span>
                         </>
                       )
                     }
@@ -134,7 +134,7 @@ export function CategoryBreakdown({ summary, expenses, fmt }: BreakdownProps) {
                 />
               </div>
               <span className="text-gray-400 text-sm tabular-nums w-20 text-right">{fmt(c.totalMonthly)}</span>
-              <span className="text-gray-600 text-xs w-10 text-right">{pct.toFixed(0)}%</span>
+              <span className="text-gray-500 text-xs w-10 text-right">{pct.toFixed(0)}%</span>
             </div>
           )
         })}
@@ -167,7 +167,7 @@ export function AccountBreakdown({ summary, expenses, fmt }: BreakdownProps) {
                 />
               </div>
               <span className="text-gray-400 text-sm tabular-nums w-20 text-right">{fmt(a.totalMonthly)}</span>
-              <span className="text-gray-600 text-xs w-10 text-right">{pct.toFixed(0)}%</span>
+              <span className="text-gray-500 text-xs w-10 text-right">{pct.toFixed(0)}%</span>
             </div>
           )
         })}

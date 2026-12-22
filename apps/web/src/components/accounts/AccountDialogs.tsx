@@ -33,8 +33,8 @@ export function AccountFormModal({
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label className={labelClassName}>Name</label>
-          <input
+          <label htmlFor="account-dialogs-name" className={labelClassName}>Name</label>
+          <input id="account-dialogs-name"
             type="text"
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -44,8 +44,8 @@ export function AccountFormModal({
           />
         </div>
         <div>
-          <label className={labelClassName}>Type</label>
-          <select
+          <label htmlFor="account-dialogs-type" className={labelClassName}>Type</label>
+          <select id="account-dialogs-type"
             value={form.type}
             onChange={(e) => setForm({ ...form, type: e.target.value as AccountType })}
             className={inputClass}

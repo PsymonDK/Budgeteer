@@ -52,7 +52,7 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
           <button onClick={() => jobEditor.openEditJob(job)} className="text-xs text-gray-400 hover:text-white transition-colors">Edit</button>
           {job.isActive && (
             <button onClick={() => jobEditor.setConfirmCloseJob(job)}
-              className="text-xs text-red-500 hover:text-red-400 transition-colors">Close</button>
+              className="text-xs text-red-400 hover:text-red-300 transition-colors">Close</button>
           )}
         </div>
       </div>

@@ -145,7 +145,7 @@ export function AccountsTab() {
                     {account.name}
                   </span>
                   {!account.isActive && (
-                    <span className="text-xs text-gray-600">inactive</span>
+                    <span className="text-xs text-gray-500">inactive</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">

@@ -62,17 +62,17 @@ export function TaxCardFromPayslipModal({ extraction, jobName, onClose, onConfir
         {/* Pension % — derived, editable */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              Pension employee % <span className="text-gray-600 font-normal">(derived)</span>
+            <label htmlFor="tax-card-from-payslip-modal-pension-employee" className="block text-xs font-medium text-gray-400 mb-1">
+              Pension employee % <span className="text-gray-500 font-normal">(derived)</span>
             </label>
-            <input type="number" value={pensionEmployeePct} onChange={(e) => setPensionEmployeePct(e.target.value)}
+            <input id="tax-card-from-payslip-modal-pension-employee" type="number" value={pensionEmployeePct} onChange={(e) => setPensionEmployeePct(e.target.value)}
               min="0" max="100" step="0.01" placeholder="e.g. 3.00" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              Pension employer % <span className="text-gray-600 font-normal">(derived)</span>
+            <label htmlFor="tax-card-from-payslip-modal-pension-employer" className="block text-xs font-medium text-gray-400 mb-1">
+              Pension employer % <span className="text-gray-500 font-normal">(derived)</span>
             </label>
-            <input type="number" value={pensionEmployerPct} onChange={(e) => setPensionEmployerPct(e.target.value)}
+            <input id="tax-card-from-payslip-modal-pension-employer" type="number" value={pensionEmployerPct} onChange={(e) => setPensionEmployerPct(e.target.value)}
               min="0" max="100" step="0.01" placeholder="e.g. 10.00" className={inputClass} />
           </div>
         </div>
@@ -80,30 +80,30 @@ export function TaxCardFromPayslipModal({ extraction, jobName, onClose, onConfir
         {/* ATP */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              ATP / month <span className="text-gray-600 font-normal">(derived)</span>
+            <label htmlFor="tax-card-from-payslip-modal-atp-month" className="block text-xs font-medium text-gray-400 mb-1">
+              ATP / month <span className="text-gray-500 font-normal">(derived)</span>
             </label>
-            <input type="number" value={atpAmount} onChange={(e) => setAtpAmount(e.target.value)}
+            <input id="tax-card-from-payslip-modal-atp-month" type="number" value={atpAmount} onChange={(e) => setAtpAmount(e.target.value)}
               min="0" step="0.01" placeholder="e.g. 99.00" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
-            <input type="date" value={effectiveFrom} readOnly className={`${inputClass} text-gray-400 cursor-default`} />
+            <label htmlFor="tax-card-from-payslip-modal-effective-from" className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
+            <input id="tax-card-from-payslip-modal-effective-from" type="date" value={effectiveFrom} readOnly className={`${inputClass} text-gray-400 cursor-default`} />
           </div>
         </div>
 
         {/* Trækprocent & personfradrag — manual */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
+            <label htmlFor="tax-card-from-payslip-modal-tr-kprocent" className="block text-xs font-medium text-gray-400 mb-1">
               Trækprocent % <span className="text-red-400">*</span>
             </label>
-            <input type="number" value={traekprocent} onChange={(e) => setTraekprocent(e.target.value)}
+            <input id="tax-card-from-payslip-modal-tr-kprocent" type="number" value={traekprocent} onChange={(e) => setTraekprocent(e.target.value)}
               min="0" max="100" step="0.01" placeholder="e.g. 38.00" className={inputClass} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Månedsfradrag (DKK)</label>
-            <input type="number" value={personfradrag} onChange={(e) => setPersonfradrag(e.target.value)}
+            <label htmlFor="tax-card-from-payslip-modal-m-nedsfradrag-dkk" className="block text-xs font-medium text-gray-400 mb-1">Månedsfradrag (DKK)</label>
+            <input id="tax-card-from-payslip-modal-m-nedsfradrag-dkk" type="number" value={personfradrag} onChange={(e) => setPersonfradrag(e.target.value)}
               min="0" step="0.01" className={inputClass} />
           </div>
         </div>

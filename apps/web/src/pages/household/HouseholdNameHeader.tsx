@@ -45,7 +45,7 @@ export function HouseholdNameHeader({ householdId: id, household, isAdmin }: { h
     <div className="mb-8">
       {editingName ? (
         <form onSubmit={handleNameSubmit} className="flex items-center gap-3">
-          <input
+          <input aria-label="Household name"
             type="text"
             value={nameValue}
             onChange={(e) => setNameValue(e.target.value)}

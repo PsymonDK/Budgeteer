@@ -179,8 +179,8 @@ export function ComparePage() {
       {/* COMP-001: Year selectors */}
       <div className="grid grid-cols-2 gap-4 mb-6">
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1.5">Budget A (baseline)</label>
-          <select
+          <label htmlFor="compare-page-budget-a-baseline" className="block text-xs font-medium text-gray-400 mb-1.5">Budget A (baseline)</label>
+          <select id="compare-page-budget-a-baseline"
             value={yearIdA}
             onChange={(e) => setYearIdA(e.target.value)}
             className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -192,8 +192,8 @@ export function ComparePage() {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1.5">Budget B (compare to)</label>
-          <select
+          <label htmlFor="compare-page-budget-b-compare-to" className="block text-xs font-medium text-gray-400 mb-1.5">Budget B (compare to)</label>
+          <select id="compare-page-budget-b-compare-to"
             value={yearIdB}
             onChange={(e) => setYearIdB(e.target.value)}
             className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -207,7 +207,7 @@ export function ComparePage() {
       </div>
 
       {!canCompare ? (
-        <div className="text-center py-20 text-gray-600">
+        <div className="text-center py-20 text-gray-500">
           <p>Select two different budget years above to start comparing.</p>
         </div>
       ) : comparing ? (
@@ -308,7 +308,7 @@ export function ComparePage() {
                     {filterFrequencies.size > 0 && (
                       <button
                         onClick={() => setFilterFrequencies(new Set())}
-                        className="text-xs px-2 text-gray-600 hover:text-gray-400 transition-colors"
+                        className="text-xs px-2 text-gray-500 hover:text-gray-400 transition-colors"
                       >
                         Clear
                       </button>
@@ -329,10 +329,10 @@ export function ComparePage() {
                   <th className="px-4 py-3 font-medium">Category</th>
                   <th className="px-4 py-3 font-medium">Frequency</th>
                   <th className="px-4 py-3 font-medium text-right">
-                    A <span className="text-gray-600 font-normal">{PERIOD_LABEL[period]}</span>
+                    A <span className="text-gray-500 font-normal">{PERIOD_LABEL[period]}</span>
                   </th>
                   <th className="px-4 py-3 font-medium text-right">
-                    B <span className="text-gray-600 font-normal">{PERIOD_LABEL[period]}</span>
+                    B <span className="text-gray-500 font-normal">{PERIOD_LABEL[period]}</span>
                   </th>
                   <th className="px-4 py-3 font-medium text-right">Delta</th>
                 </tr>
@@ -340,7 +340,7 @@ export function ComparePage() {
               <tbody>
                 {filteredExpenses.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center text-gray-600">
+                    <td colSpan={6} className="px-4 py-12 text-center text-gray-500">
                       No expenses match the current filters.
                     </td>
                   </tr>
@@ -390,7 +390,7 @@ export function ComparePage() {
                   <tr className="border-t border-gray-700 bg-gray-800/50">
                     <td colSpan={3} className="px-4 py-3 text-gray-400 font-medium text-sm">
                       Total{(filterCategories.size > 0 || filterFrequencies.size > 0) ? ' (filtered)' : ''}
-                      <span className="text-gray-600 font-normal ml-1">{PERIOD_LABEL[period]}</span>
+                      <span className="text-gray-500 font-normal ml-1">{PERIOD_LABEL[period]}</span>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-gray-300 font-medium">
                       {fmt(filteredExpenses.reduce((s, e) => s + (e.a ? parseFloat(e.a.monthlyEquivalent) : 0), 0), period)}

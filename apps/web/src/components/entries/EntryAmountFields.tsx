@@ -32,8 +32,8 @@ export function EntryAmountFields({ value, onChange, currencies, baseCurrency, f
     <>
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Amount</label>
-          <input
+          <label htmlFor="entry-amount-fields-amount" className="block text-xs font-medium text-gray-400 mb-1">Amount</label>
+          <input id="entry-amount-fields-amount"
             type="number"
             value={value.amount}
             onChange={(e) => onChange({ amount: e.target.value })}
@@ -45,8 +45,8 @@ export function EntryAmountFields({ value, onChange, currencies, baseCurrency, f
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Frequency</label>
-          <select
+          <label htmlFor="entry-amount-fields-frequency" className="block text-xs font-medium text-gray-400 mb-1">Frequency</label>
+          <select id="entry-amount-fields-frequency"
             value={value.frequency}
             onChange={(e) => onChange({ frequency: e.target.value as Frequency })}
             className={inputClass}
@@ -60,8 +60,8 @@ export function EntryAmountFields({ value, onChange, currencies, baseCurrency, f
 
       {currencies.length > 0 && (
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Currency</label>
-          <select
+          <label htmlFor="entry-amount-fields-currency" className="block text-xs font-medium text-gray-400 mb-1">Currency</label>
+          <select id="entry-amount-fields-currency"
             value={value.currencyCode}
             onChange={(e) => onChange({ currencyCode: e.target.value })}
             className={inputClass}
@@ -79,7 +79,7 @@ export function EntryAmountFields({ value, onChange, currencies, baseCurrency, f
           Monthly equivalent:{' '}
           <span className="text-amber-400 font-medium">{fmt(previewMonthly)}</span>
           {isForeignCurrency && value.amount && (
-            <span className="ml-2 text-gray-600">
+            <span className="ml-2 text-gray-500">
               ({fmt(parseFloat(value.amount), value.currencyCode)} × {selectedCurrencyRate.toFixed(4)})
             </span>
           )}

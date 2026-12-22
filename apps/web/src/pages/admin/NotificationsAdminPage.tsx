@@ -192,7 +192,7 @@ export function NotificationsAdminPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="smtp-username" className="block text-xs font-medium text-gray-400 mb-1">Username <span className="text-gray-600">(optional)</span></label>
+                <label htmlFor="smtp-username" className="block text-xs font-medium text-gray-400 mb-1">Username <span className="text-gray-500">(optional)</span></label>
                 <input id="smtp-username" value={form.smtpUsername} onChange={(e) => set({ smtpUsername: e.target.value })} autoComplete="off" className={inputClass} />
               </div>
               <div>
@@ -220,7 +220,7 @@ export function NotificationsAdminPage() {
                 <input id="smtp-from" type="email" value={form.smtpFromAddress} onChange={(e) => set({ smtpFromAddress: e.target.value })} placeholder="budget@example.com" className={inputClass} />
               </div>
               <div>
-                <label htmlFor="smtp-from-name" className="block text-xs font-medium text-gray-400 mb-1">Sender name <span className="text-gray-600">(optional)</span></label>
+                <label htmlFor="smtp-from-name" className="block text-xs font-medium text-gray-400 mb-1">Sender name <span className="text-gray-500">(optional)</span></label>
                 <input id="smtp-from-name" value={form.smtpFromName} onChange={(e) => set({ smtpFromName: e.target.value })} placeholder="Budgeteer" className={inputClass} />
               </div>
             </div>

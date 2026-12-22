@@ -145,7 +145,7 @@ export function HouseholdIncomePage() {
                         <div key={e.id} className="flex items-center justify-between text-sm">
                           <span className="text-gray-400">
                             {e.label}
-                            <span className="text-gray-600 ml-1">· {e.allocationPct}% allocated</span>
+                            <span className="text-gray-500 ml-1">· {e.allocationPct}% allocated</span>
                           </span>
                           <span className="text-gray-300 tabular-nums">{fmt(e.monthlyAllocated)}</span>
                         </div>
@@ -154,7 +154,7 @@ export function HouseholdIncomePage() {
                   )}
 
                   {monthly === 0 && (
-                    <p className="text-gray-600 text-xs">
+                    <p className="text-gray-500 text-xs">
                       No income allocated to this household.{' '}
                       {member.userId === me?.id && (
                         <Link to="/income" className="text-amber-400 hover:text-amber-300">Add income →</Link>
