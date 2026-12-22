@@ -8,3 +8,8 @@ export function getApiError(err: unknown, fallback: string): string {
   }
   return fallback
 }
+
+/** The API's machine-readable `code` from a failed request, if it sent one. */
+export function apiErrorCode(err: unknown): string | undefined {
+  return axios.isAxiosError(err) ? (err.response?.data as { code?: string } | undefined)?.code : undefined
+}

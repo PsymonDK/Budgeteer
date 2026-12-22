@@ -8,7 +8,7 @@ import { getLatestRate, BASE_CURRENCY } from '../lib/currency'
 import { assertHouseholdAccess, getActiveMembership } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
 import { calcDanishDeductions, PayslipLine } from '../lib/taxCalcDK'
-import { buildIncomeHistory, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
+import { buildIncomeHistory, currentAndNextSalary, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct } from '../lib/incomeShare'
 
@@ -282,7 +282,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
 
   // ── Jobs CRUD ────────────────────────────────────────────────────────────────
 
-  // GET /users/:id/jobs — list all jobs with latest salary + active bonus count
+  // GET /users/:id/jobs — list all jobs with current + next planned salary and active bonus count
   fastify.get('/users/:id/jobs', { preHandler: authenticate }, async (request, reply) => {
     const { id: targetUserId } = request.params as { id: string }
     const { sub: userId, role } = request.user
@@ -299,7 +299,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const jobs = await prisma.job.findMany({
       where: { userId: targetUserId },
       include: {
-        salaryRecords: { where: notDeleted, orderBy: { effectiveFrom: 'desc' }, take: 1 },
+        salaryRecords: { where: notDeleted },
         bonuses: { where: { ...notDeleted, paymentDate: { gte: new Date() } }, select: { id: true } },
         allocations: {
           include: {
@@ -325,6 +325,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         .filter((id): id is string => id !== undefined)
     )
 
+    const thisMonth = yearMonthOfLocalDate(new Date())
     const result = jobs.map((j) => ({
       id: j.id,
       name: j.name,
@@ -333,7 +334,8 @@ export async function jobRoutes(fastify: FastifyInstance) {
       startDate: j.startDate,
       endDate: j.endDate,
       isActive: j.endDate === null || j.endDate > new Date(),
-      latestSalary: j.salaryRecords[0] ?? null,
+      // latestSalary: the record that applies this month; upcomingSalary: the next one after it
+      ...currentAndNextSalary(j.salaryRecords, thisMonth),
       upcomingBonusCount: j.bonuses.length,
       // Default-year allocations first, then newest year first, so a
       // per-household lookup finds the editable year before historical ones.

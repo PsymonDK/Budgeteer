@@ -19,6 +19,7 @@ import { expenseRoutes } from './routes/expenses'
 import { jobRoutes } from './routes/jobs'
 import { dashboardRoutes } from './routes/dashboard'
 import { compareRoutes } from './routes/compare'
+import { forecastRoutes } from './routes/forecast'
 import { savingsRoutes } from './routes/savings'
 import { currencyRoutes } from './routes/currencies'
 import { profileRoutes } from './routes/profile'
@@ -119,6 +120,7 @@ app.register(expenseRoutes)
 app.register(jobRoutes)
 app.register(dashboardRoutes)
 app.register(compareRoutes)
+app.register(forecastRoutes)
 app.register(savingsRoutes)
 app.register(currencyRoutes)
 app.register(profileRoutes)

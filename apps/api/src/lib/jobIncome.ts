@@ -211,6 +211,14 @@ export function salaryRecordForMonth<T extends SalaryRecordData>(records: T[], y
   return best
 }
 
+/** The salary record that applies in the given month, and the first one that takes over later. */
+export function currentAndNextSalary<T extends SalaryRecordData>(records: T[], now: YearMonth): { latestSalary: T | null; upcomingSalary: T | null } {
+  const later = records
+    .filter((r) => storedMonthIndex(r.effectiveFrom) > monthIndex(now.year, now.month))
+    .sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
+  return { latestSalary: salaryRecordForMonth(records, now.year, now.month), upcomingSalary: later[0] ?? null }
+}
+
 /**
  * Salary part of a job's income for one month, in base currency.
  * A monthly override beats the salary record for that month. Overrides carry

@@ -10,6 +10,11 @@ export function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
+/** True when a stored date falls after this month; salaries and jobs count from the month they start in. */
+export function isUpcoming(iso: string) {
+  return iso.slice(0, 7) > toLocalISODate().slice(0, 7)
+}
+
 export function toDateInput(iso: string) {
   return iso.slice(0, 10)
 }

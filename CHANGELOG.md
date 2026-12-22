@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Forecast (#283)** — a new Forecast page under "Plan & look back" shows a future year month by month with the income that applies in each month. Enter a raise, a new job, a one-month payslip or a bonus with a future date on the income page, and the forecast shows from which month it changes each member's share of the household's expenses, what each member pays and has left, and the household's surplus. A budget year uses one salary for the whole year, so it couldn't show this. The forecast uses the future year's own budget once it has entries and otherwise projects the current one; any budget or simulation can be picked instead. It warns about your own jobs that aren't allocated to the household. Nothing is stored. New endpoint: `GET /households/:id/forecast`.
+
+### Fixed
+- **Planned salaries no longer show as current (#283)** — adding a salary record with a future date made the job card on the income page show it as today's salary. The card now shows the salary that applies this month and the next planned one below it, and future records and jobs are marked "Upcoming". `GET /users/:id/jobs` returns the planned one as `upcomingSalary`.
+
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
 ### Added

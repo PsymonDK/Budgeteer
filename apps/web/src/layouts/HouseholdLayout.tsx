@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useEffect, useMemo } from 'react'
 import {
   LayoutDashboard, TrendingUp, PiggyBank, Receipt, ScanLine, Tag,
-  Calendar, Clock, ChartNoAxesColumn, Settings, Trash,
+  Calendar, Clock, ChartNoAxesColumn, Settings, Telescope, Trash,
 } from 'lucide-react'
 import { useHousehold } from '../contexts/HouseholdContext'
 import { useReminders } from '../api/queries'
@@ -52,7 +52,7 @@ export function HouseholdLayout() {
       },
       {
         title: 'Plan & look back',
-        items: [item('Budget years', 'budget-years', Calendar), item('History', 'history', Clock), item('Compare', 'compare', ChartNoAxesColumn)],
+        items: [item('Budget years', 'budget-years', Calendar), item('Forecast', 'forecast', Telescope), item('History', 'history', Clock), item('Compare', 'compare', ChartNoAxesColumn)],
       },
     ]
     const footerItems = [item('Categories', 'categories', Tag), item('Trash', 'trash', Trash), item('Settings', 'settings', Settings)]
