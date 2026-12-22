@@ -14,6 +14,7 @@ const ADMIN_NAV: ShellNavItem[] = [
 export function AdminLayout() {
   return (
     <AppShell
+      titleContext="Admin"
       context={<span className="text-gray-400 text-sm">Admin</span>}
       sections={[{ title: 'Administration', items: ADMIN_NAV }]}
       tabs={ADMIN_NAV.slice(0, 3)}

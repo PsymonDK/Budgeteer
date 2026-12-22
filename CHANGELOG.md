@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
 - **Danish tax estimate without the extra top tax (#291)** — the estimate added 15% above 49,075 DKK a month (the 2024 rule) on top of the tax card's percentage, which already includes top tax, so net pay was too low for high salaries. Net pay already stored is only updated when you save the job's tax card again; compare the result with a payslip.
 - **API request limit (#293)** — the default is now 1,000 requests per 15 minutes for each signed-in user, instead of 200 for everyone behind one address, and pages reuse data for half a minute instead of loading it again on every visit. If you set `API_RATE_LIMIT_MAX=200` yourself, raise it.
+- **Overview (#294)** — the personal start page is called Overview, as in the menu, and leads with net income, which is what the surplus is based on; gross is listed below. Browser tabs show the page and household name.
 
 
 ### Fixed
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Net pay you typed yourself (#291)** — net pay entered without a tax card for that date is kept as typed when a tax card is added later. Older records that the budget already recalculated now show the same amount in the salary list once the tax card is saved, and the preview uses the tax card in effect on the chosen date, like the saved result.
 - **Unexpected sign-outs (#292)** — when the reply to a session refresh gets lost (weak signal, a phone going to sleep), the app can try again for a day instead of being signed out. If a used refresh token does turn up again, only that device's session ends, not every device you're signed in on. Logging out also ends any leftover session of that device.
 - **Failed loads no longer look like an empty budget (#289)** — when part of a page can't be loaded, the page says so and offers Try again, instead of showing messages such as 'No expenses yet'. A page that crashes, or can't be downloaded after an update, shows a message with a Reload button instead of a blank screen.
+- **Phone layouts, charts and Compare (#294)** — History shows the surplus on phones, budget year actions sit under each year instead of off-screen, and income flow labels no longer overlap. Compare shows a minus for decreases and lists every expense when several share a name and category. The expense calendar names the currency once and marks yearly expenses without a month. Chart axes show half thousands and charts draw at once.
 
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 

@@ -52,9 +52,13 @@ interface AppShellProps {
   quickActions?: ShellQuickAction[]
   /** Remounts the page when it changes, e.g. the household id. */
   outletKey?: string
+  /** What the pages belong to, for the browser tab title, e.g. the household's name. */
+  titleContext?: string
 }
 
 const COLLAPSED_KEY = 'budgeteer.sidebarCollapsed'
+
+const OFF_MENU_TITLES: Record<string, string> = { '/profile': 'Your profile', '/change-password': 'Change password' }
 
 function readCollapsed() {
   try { return localStorage.getItem(COLLAPSED_KEY) === '1' } catch { return false }
@@ -71,7 +75,7 @@ function writeCollapsed(value: boolean) {
  * - Medium (640–1023): 64px icon rail.
  * - Expanded and up (1024+): 224px sidebar (248px from 2200), collapsible to the rail.
  */
-export function AppShell({ context, actions, sections = [], footerItems = [], tabs = [], quickActions = [], outletKey }: AppShellProps) {
+export function AppShell({ context, actions, sections = [], footerItems = [], tabs = [], quickActions = [], outletKey, titleContext }: AppShellProps) {
   const { pathname } = useLocation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [collapsed, setCollapsed] = useState(readCollapsed)
@@ -85,6 +89,14 @@ export function AppShell({ context, actions, sections = [], footerItems = [], ta
 
   const hasNav = sections.length > 0 || footerItems.length > 0
   const hasTabBar = tabs.length > 0 || quickActions.length > 0 || hasNav
+
+  // The browser tab names the page: its menu entry, or the title of a page outside the menu
+  const pageName = [...sections.flatMap((s) => s.items), ...footerItems]
+    .filter((item) => pathname === item.to || (!item.end && pathname.startsWith(`${item.to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0]?.label ?? OFF_MENU_TITLES[pathname]
+  useEffect(() => {
+    document.title = [pageName, titleContext, 'Budgeteer'].filter(Boolean).join(' · ')
+  }, [pageName, titleContext])
 
   // Each route starts at the top of the scroll area, and phone overlays close on navigation
   useEffect(() => {

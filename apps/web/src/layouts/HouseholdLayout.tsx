@@ -5,7 +5,7 @@ import {
   Calendar, Clock, ChartNoAxesColumn, Settings, Trash,
 } from 'lucide-react'
 import { useHousehold } from '../contexts/HouseholdContext'
-import { useReminders } from '../api/queries'
+import { useHouseholds, useReminders } from '../api/queries'
 import HeaderSettingsMenu from '../components/HeaderSettingsMenu'
 import HouseholdSwitcher from '../components/HouseholdSwitcher'
 import { AddReceiptButton } from '../components/AddReceiptButton'
@@ -16,6 +16,7 @@ export function HouseholdLayout() {
   const navigate = useNavigate()
   const { setActiveHousehold } = useHousehold()
   const { data: reminders } = useReminders()
+  const { data: households = [] } = useHouseholds()
 
   // Keep localStorage in sync when navigating directly to a household URL
   useEffect(() => {
@@ -80,6 +81,7 @@ export function HouseholdLayout() {
       quickActions={nav.quickActions}
       // Keyed so switching household remounts the page and drops the previous household's form, filter and selection state
       outletKey={householdId}
+      titleContext={households.find((h) => h.id === householdId)?.name}
     />
   )
 }

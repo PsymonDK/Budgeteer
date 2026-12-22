@@ -28,6 +28,8 @@ export function AddReceiptButton({ householdId }: { householdId?: string | null 
     <button
       type="button"
       disabled={!targetHouseholdId}
+      aria-label="Add receipt"
+      title={targetHouseholdId ? undefined : 'Receipts belong to a household. Create or join one first.'}
       onClick={() => {
         if (targetHouseholdId) navigate(`/households/${targetHouseholdId}/receipts/new`)
       }}

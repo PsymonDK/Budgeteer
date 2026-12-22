@@ -378,7 +378,7 @@ export function ExpensesPage() {
                 />
               )
             ) : view === 'calendar' ? (
-              <ExpenseCalendar expenses={filtered} fmt={fmt} />
+              <ExpenseCalendar expenses={filtered} fmt={(v) => fmt(v, '')} currency={baseCurrency} />
             ) : (
               <ListWithDetail
                 detail={activeExpense && (

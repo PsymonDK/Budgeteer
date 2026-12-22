@@ -77,7 +77,7 @@ function deltaClass(delta: number, invert = false) {
 
 function deltaSign(delta: number) {
   if (delta > 0.005) return '+'
-  if (delta < -0.005) return ''
+  if (delta < -0.005) return '−'
   return '±'
 }
 
@@ -217,7 +217,7 @@ export function ComparePage() {
       ) : result ? (
         <>
           {/* COMP-006: Time period toggle */}
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div className="flex items-center gap-2">
               <span className="text-xs text-gray-500 uppercase tracking-wide">View as</span>
               <div className={segmentGroup}>
@@ -266,7 +266,7 @@ export function ComparePage() {
                     <span className="text-white tabular-nums text-sm font-medium">{fmt(b, period)}</span>
                   </div>
                   <div className={`text-right text-sm font-bold tabular-nums ${deltaClass(delta, invert)}`}>
-                    {deltaSign(delta)}{fmt(delta, period)}
+                    {deltaSign(delta)}{fmt(Math.abs(delta), period)}
                     <span className="text-xs font-normal ml-1">{PERIOD_LABEL[period]}</span>
                   </div>
                 </div>

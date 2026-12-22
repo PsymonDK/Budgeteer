@@ -7,7 +7,7 @@ import {
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import { api } from '../api/client'
 import { qk } from '../api/queryKeys'
-import { ENTITY, chartChrome, legendInOrder } from '../lib/charts'
+import { axisAmount, ENTITY, chartChrome, legendInOrder } from '../lib/charts'
 import { PageLoader } from '../components/LoadingSpinner'
 import { PageHeader } from '../components/PageHeader'
 import { StatusBadge } from '../components/StatusBadge'
@@ -116,7 +116,7 @@ export function HistoryPage() {
         <>
           {/* HIST-002: Trend chart */}
           <section className="mb-10">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h2 className="font-mono text-xs font-medium text-gray-400 uppercase tracking-widest">Year-over-year trend</h2>
               {allCategories.length > 0 && (
                 <div className="flex items-center gap-2">
@@ -162,7 +162,7 @@ export function HistoryPage() {
                     <CartesianGrid {...chartChrome.grid} />
                     <XAxis dataKey="year" tick={{ ...chartChrome.tick, fontSize: 12 }} axisLine={false} tickLine={false} />
                     <YAxis tick={chartChrome.tick} axisLine={false} tickLine={false}
-                      tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
+                      tickFormatter={axisAmount} />
                     <Tooltip
                       contentStyle={chartChrome.tooltip.contentStyle}
                       labelStyle={chartChrome.tooltip.labelStyle}
@@ -171,10 +171,10 @@ export function HistoryPage() {
                     />
                     <Legend wrapperStyle={{ ...chartChrome.legend, paddingTop: 16 }}
                       itemSorter={legendInOrder(['income', 'expenses', 'savings'])} />
-                    <Bar dataKey="income"   name="Income"   fill={CHART_COLOURS.income}   radius={[3,3,0,0]} />
-                    <Bar dataKey="expenses" name={filterCategoryId ? (allCategories.find(([id]) => id === filterCategoryId)?.[1] ?? 'Expenses') : 'Expenses'}
+                    <Bar isAnimationActive={false} dataKey="income"   name="Income"   fill={CHART_COLOURS.income}   radius={[3,3,0,0]} />
+                    <Bar isAnimationActive={false} dataKey="expenses" name={filterCategoryId ? (allCategories.find(([id]) => id === filterCategoryId)?.[1] ?? 'Expenses') : 'Expenses'}
                          fill={CHART_COLOURS.expenses} radius={[3,3,0,0]} />
-                    <Bar dataKey="savings"  name="Savings"  fill={CHART_COLOURS.savings}  radius={[3,3,0,0]} />
+                    <Bar isAnimationActive={false} dataKey="savings"  name="Savings"  fill={CHART_COLOURS.savings}  radius={[3,3,0,0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -192,7 +192,7 @@ export function HistoryPage() {
                   <div key={row.budgetYearId} className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
                     {/* Year header row */}
                     <button
-                      className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-800/40 transition-colors text-left"
+                      className="w-full flex flex-col items-start gap-y-2 sm:flex-row sm:items-center sm:justify-between px-5 py-4 hover:bg-gray-800/40 transition-colors text-left"
                       onClick={() => setExpandedYearId(isExpanded ? null : row.budgetYearId)}
                     >
                       <div className="flex items-center gap-4">
@@ -202,7 +202,7 @@ export function HistoryPage() {
                           {statusLabel(row.status)}
                         </StatusBadge>
                       </div>
-                      <div className="flex items-center gap-6 text-sm">
+                      <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-1 text-sm sm:w-auto">
                         <span className="text-gray-400">
                           Income <span className="text-gray-100 font-medium tabular-nums">{fmt(row.totalMonthlyIncome)}</span>
                         </span>
@@ -247,11 +247,11 @@ export function HistoryPage() {
                                     const pct = total > 0 ? (parseFloat(c.totalMonthly) / total) * 100 : 0
                                     return (
                                       <div key={c.categoryId} className="flex items-center gap-3">
-                                        <span className="text-gray-400 text-xs w-32 shrink-0 truncate">{c.categoryName}</span>
+                                        <span className="text-gray-400 text-xs w-24 sm:w-32 shrink-0 truncate">{c.categoryName}</span>
                                         <div className="flex-1 bg-gray-800 rounded-full h-1.5">
                                           <div className="bg-indigo-500/60 h-1.5 rounded-full" style={{ width: `${Math.min(pct, 100)}%` }} />
                                         </div>
-                                        <span className="text-gray-400 text-xs tabular-nums w-20 text-right">{fmt(c.totalMonthly)}</span>
+                                        <span className="text-gray-400 text-xs tabular-nums shrink-0 text-right">{fmt(c.totalMonthly)}</span>
                                       </div>
                                     )
                                   })}

@@ -17,6 +17,54 @@ interface RegularYearsTableProps {
 
 /** Regular (non-simulation) budget years with status and admin actions. */
 export function RegularYearsTable({ householdId, years: regularYears, isAdmin, currentYear, onCopy, onRetire, onPromote, onDelete }: RegularYearsTableProps) {
+  // On phones the actions sit under the name, so none of them are off-screen
+  const actions = (by: BudgetYear) => (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:justify-end sm:gap-x-3">
+      <Link
+        to={`/households/${householdId}/expenses?budgetYearId=${by.id}`}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Expenses
+      </Link>
+      <Link
+        to={`/households/${householdId}/savings?budgetYearId=${by.id}`}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Savings
+      </Link>
+      <button
+        onClick={() => onCopy(by)}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Copy
+      </button>
+      {(by.status === 'ACTIVE' || by.status === 'FUTURE') && (
+        <button
+          onClick={() => onRetire(by)}
+          className="text-xs text-amber-600 hover:text-amber-400 transition-colors"
+        >
+          Retire
+        </button>
+      )}
+      {by.status === 'RETIRED' && by.year >= currentYear && (
+        <>
+          <button
+            onClick={() => onPromote(by)}
+            className="text-xs text-green-600 hover:text-green-400 transition-colors"
+          >
+            Restore
+          </button>
+          <button
+            onClick={() => onDelete(by)}
+            className="text-xs text-red-600 hover:text-red-400 transition-colors"
+          >
+            Delete
+          </button>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <section className="mb-8">
       <h2 className="font-mono text-xs font-medium text-gray-400 uppercase tracking-widest mb-3">Budget Years</h2>
@@ -25,73 +73,33 @@ export function RegularYearsTable({ householdId, years: regularYears, isAdmin, c
       ) : (
         <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[520px]">
+          <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800 text-gray-400 text-left">
                 <th className="px-4 py-3 font-medium">Year</th>
                 <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Expenses</th>
-                <th className="px-4 py-3 font-medium text-right">Savings</th>
-                {isAdmin && <th className="relative px-4 py-3"><span className="sr-only">Actions</span></th>}
+                <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">Expenses</th>
+                <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">Savings</th>
+                {isAdmin && <th className="relative hidden px-4 py-3 sm:table-cell"><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
             <tbody>
               {regularYears.map((by) => (
                 <tr key={by.id} className="border-b border-gray-800 last:border-0 hover:bg-gray-800/40">
-                  <td className="px-4 py-3 font-medium text-white">{by.year}</td>
+                  <td className="px-4 py-3 font-medium text-white">
+                    {by.year}
+                    {isAdmin && <div className="mt-1.5 font-normal sm:hidden">{actions(by)}</div>}
+                  </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={by.status} retiredClass={RETIRED_STATUS_CLASS_MUTED}>
                       {by.status === 'SIMULATION' ? by.simulationName ?? 'Simulation' : statusLabel(by.status)}
                     </StatusBadge>
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-300">{by._count.expenses}</td>
-                  <td className="px-4 py-3 text-right text-gray-300">{by._count.savingsEntries}</td>
+                  <td className="hidden px-4 py-3 text-right text-gray-300 sm:table-cell">{by._count.expenses}</td>
+                  <td className="hidden px-4 py-3 text-right text-gray-300 sm:table-cell">{by._count.savingsEntries}</td>
                   {isAdmin && (
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-3">
-                        <Link
-                          to={`/households/${householdId}/expenses?budgetYearId=${by.id}`}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Expenses
-                        </Link>
-                        <Link
-                          to={`/households/${householdId}/savings?budgetYearId=${by.id}`}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Savings
-                        </Link>
-                        <button
-                          onClick={() => onCopy(by)}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Copy
-                        </button>
-                        {(by.status === 'ACTIVE' || by.status === 'FUTURE') && (
-                          <button
-                            onClick={() => onRetire(by)}
-                            className="text-xs text-amber-600 hover:text-amber-400 transition-colors"
-                          >
-                            Retire
-                          </button>
-                        )}
-                        {by.status === 'RETIRED' && by.year >= currentYear && (
-                          <>
-                            <button
-                              onClick={() => onPromote(by)}
-                              className="text-xs text-green-600 hover:text-green-400 transition-colors"
-                            >
-                              Restore
-                            </button>
-                            <button
-                              onClick={() => onDelete(by)}
-                              className="text-xs text-red-600 hover:text-red-400 transition-colors"
-                            >
-                              Delete
-                            </button>
-                          </>
-                        )}
-                      </div>
+                    <td className="hidden px-4 py-3 text-right sm:table-cell">
+                      {actions(by)}
                     </td>
                   )}
                 </tr>
@@ -117,6 +125,42 @@ interface SimulationsTableProps {
 
 /** Planning simulations with rename / promote / delete. */
 export function SimulationsTable({ householdId, simulations, canCreate, onNewSimulation, onRename, onPromote, onDelete }: SimulationsTableProps) {
+  // On phones the actions sit under the name, so none of them are off-screen
+  const actions = (by: BudgetYear) => (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:justify-end sm:gap-x-3">
+      <Link
+        to={`/households/${householdId}/expenses?budgetYearId=${by.id}`}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Expenses
+      </Link>
+      <Link
+        to={`/households/${householdId}/savings?budgetYearId=${by.id}`}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Savings
+      </Link>
+      <button
+        onClick={() => onRename(by)}
+        className="text-xs text-gray-400 hover:text-white transition-colors"
+      >
+        Rename
+      </button>
+      <button
+        onClick={() => onPromote(by)}
+        className="text-xs text-green-600 hover:text-green-400 transition-colors"
+      >
+        Promote
+      </button>
+      <button
+        onClick={() => onDelete(by)}
+        className="text-xs text-red-600 hover:text-red-400 transition-colors"
+      >
+        Delete
+      </button>
+    </div>
+  )
+
   return (
     <section>
       <div className="flex items-center justify-between mb-3">
@@ -137,14 +181,14 @@ export function SimulationsTable({ householdId, simulations, canCreate, onNewSim
       ) : (
         <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[520px]">
+          <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800 text-gray-400 text-left">
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Year</th>
-                <th className="px-4 py-3 font-medium text-right">Expenses</th>
-                <th className="px-4 py-3 font-medium text-right">Savings</th>
-                <th className="relative px-4 py-3"><span className="sr-only">Actions</span></th>
+                <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">Expenses</th>
+                <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">Savings</th>
+                <th className="relative hidden px-4 py-3 sm:table-cell"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -152,43 +196,13 @@ export function SimulationsTable({ householdId, simulations, canCreate, onNewSim
                 <tr key={by.id} className="border-b border-gray-800 last:border-0 hover:bg-gray-800/40">
                   <td className="px-4 py-3 text-white font-medium">
                     <span className="text-purple-300">{by.simulationName ?? '—'}</span>
+                    <div className="mt-1.5 font-normal sm:hidden">{actions(by)}</div>
                   </td>
                   <td className="px-4 py-3 text-gray-300">{by.year}</td>
-                  <td className="px-4 py-3 text-right text-gray-300">{by._count.expenses}</td>
-                  <td className="px-4 py-3 text-right text-gray-300">{by._count.savingsEntries}</td>
-                  <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-3">
-                        <Link
-                          to={`/households/${householdId}/expenses?budgetYearId=${by.id}`}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Expenses
-                        </Link>
-                        <Link
-                          to={`/households/${householdId}/savings?budgetYearId=${by.id}`}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Savings
-                        </Link>
-                        <button
-                          onClick={() => onRename(by)}
-                          className="text-xs text-gray-400 hover:text-white transition-colors"
-                        >
-                          Rename
-                        </button>
-                        <button
-                          onClick={() => onPromote(by)}
-                          className="text-xs text-green-600 hover:text-green-400 transition-colors"
-                        >
-                          Promote
-                        </button>
-                        <button
-                          onClick={() => onDelete(by)}
-                          className="text-xs text-red-600 hover:text-red-400 transition-colors"
-                        >
-                          Delete
-                        </button>
-                      </div>
+                  <td className="hidden px-4 py-3 text-right text-gray-300 sm:table-cell">{by._count.expenses}</td>
+                  <td className="hidden px-4 py-3 text-right text-gray-300 sm:table-cell">{by._count.savingsEntries}</td>
+                  <td className="hidden px-4 py-3 text-right sm:table-cell">
+                      {actions(by)}
                     </td>
                 </tr>
               ))}
