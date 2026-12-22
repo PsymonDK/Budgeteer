@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phone layouts, charts and Compare (#294)** — History shows the surplus on phones, budget year actions sit under each year instead of off-screen, and income flow labels no longer overlap. Compare shows a minus for decreases and lists every expense when several share a name and category. The expense calendar names the currency once and marks yearly expenses without a month. Chart axes show half thousands and charts draw at once.
 - **Accessibility (#295)** — form labels are connected to their fields, so clicking a label works and screen readers name the field. Secondary text and the Retire, Promote and Delete actions are easier to read in both themes, and checkboxes and small buttons are easier to hit, larger still on touch screens.
 
+### Security
+- **Updated packages (#296)** — security updates for the packages Budgeteer uses, from 37 known problems to 6. The rest are in Prisma's command-line tool and in the file server's own dependencies, and wait for new versions of those.
+
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
 ### Added
