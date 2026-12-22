@@ -85,6 +85,13 @@ export function deductionSubmission(grossAmount: string, netAmount: string, dedu
   return { net, deductionPayload }
 }
 
+/** The tax card in effect on a date (YYYY-MM-DD), like the API picks it; null before the first card. */
+export function taxCardAt<T extends { effectiveFrom: string }>(cards: T[], date: string): T | null {
+  return cards
+    .filter((c) => c.effectiveFrom.slice(0, 10) <= date)
+    .reduce<T | null>((best, c) => (!best || c.effectiveFrom > best.effectiveFrom ? c : best), null)
+}
+
 /** Preview input for calcDanishDeductions from a job's active tax card. */
 export function taxCardPreviewSettings(card: {
   traekprocent: string; personfradragMonthly: string; pensionEmployeePct: string | null

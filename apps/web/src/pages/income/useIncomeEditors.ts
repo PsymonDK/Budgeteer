@@ -13,7 +13,7 @@ import { calcDanishDeductions, type LiveDeductions } from '../../lib/danishTaxPr
 import type { PayslipExtraction } from '../../lib/parsePayslipCsv'
 import {
   buildTaxCardPayload, deductionSubmission, emptyBonus, emptyDeductionOverrides, emptyJob, emptyOverride,
-  emptySalary, emptyTaxCard, taxCardPreviewSettings, toDateInput,
+  emptySalary, emptyTaxCard, taxCardAt, taxCardPreviewSettings, toDateInput,
 } from './helpers'
 import type {
   Bonus, BonusForm, DeductionOverrides, Job, JobForm, OverrideForm, SalaryForm, SalaryRecord, TaxCardDraft,
@@ -160,9 +160,8 @@ export function useSalaryEditor(jobs: Job[], taxCards: Record<string, TaxCardSet
 
   const activeTaxCard = useMemo((): TaxCardSettings | null => {
     if (!salaryJobId) return null
-    const cards = taxCards[salaryJobId] ?? []
-    return cards.length > 0 ? cards[0] : null
-  }, [salaryJobId, taxCards])
+    return taxCardAt(taxCards[salaryJobId] ?? [], salaryForm.effectiveFrom)
+  }, [salaryJobId, taxCards, salaryForm.effectiveFrom])
 
   const salaryLiveCalc = useMemo((): LiveDeductions | null => {
     const gross = parseFloat(salaryForm.grossAmount)
@@ -249,9 +248,9 @@ export function useOverrideEditor(jobs: Job[], taxCards: Record<string, TaxCardS
 
   const overrideActiveTaxCard = useMemo((): TaxCardSettings | null => {
     if (!overrideJobId) return null
-    const cards = taxCards[overrideJobId] ?? []
-    return cards.length > 0 ? cards[0] : null
-  }, [overrideJobId, taxCards])
+    const { year, month } = overrideForm
+    return taxCardAt(taxCards[overrideJobId] ?? [], `${year}-${String(month).padStart(2, '0')}-01`)
+  }, [overrideJobId, taxCards, overrideForm])
 
   const overrideLiveCalc = useMemo((): LiveDeductions | null => {
     const gross = parseFloat(overrideForm.grossAmount)

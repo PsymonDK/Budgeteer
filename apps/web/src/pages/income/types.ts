@@ -34,6 +34,7 @@ export interface MonthlyOverride {
   pensionEmployerAmount: string | null
   atpAmount: string | null
   bruttoDeductionAmount: string | null
+  payslipLines: { label: string; amount: number; isCalculated: boolean }[] | null
   deductionsSource: string | null
   createdAt: string
 }

@@ -89,7 +89,7 @@ export function DeductionPanel({ gross, liveCalc, overrides, onOverrideChange, h
         </div>
       )}
       <DeductionRow label="AM-bidrag (8%)" field="amBidragAmount" calcValue={liveCalc.amBidrag} />
-      <DeductionRow label={`A-skat${liveCalc.topSkat > 0 ? ` (incl. top-skat ${fmt2(liveCalc.topSkat, baseCurrency)})` : ''}`} field="aSkattAmount" calcValue={liveCalc.aSkat} />
+      <DeductionRow label="A-skat" field="aSkattAmount" calcValue={liveCalc.aSkat} />
       {liveCalc.pensionEmployee > 0 && (
         <DeductionRow label="Employee pension" field="pensionEmployeeAmount" calcValue={liveCalc.pensionEmployee} />
       )}

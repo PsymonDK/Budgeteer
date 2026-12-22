@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
+import { Prisma } from '@prisma/client'
 import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { calcIncomeForYearDetailed, getIncomeReferenceDate, JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
@@ -167,7 +168,7 @@ async function assertJobOwnership(jobId: string, requesterId: string, requesterR
  * Priority:
  *   1. Explicit payslipLines in request → store verbatim, source = MANUAL
  *   2. Job is DK + a tax card effective at atDate → auto-calculate, source = CALCULATED
- *   3. Fallback → all null (legacy behaviour, no deduction data stored)
+ *   3. Fallback → keep the typed net, source = MANUAL so a tax card added later leaves it alone
  *
  * atDate is the date the pay applies to — the salary record's effectiveFrom or
  * the first day of the override's month — never today's date, so a record
@@ -182,7 +183,7 @@ async function resolveDeductions(
 ): Promise<{
   payslipLines: PayslipLine[] | null
   pensionEmployerMonthly: Decimal | null
-  deductionsSource: string | null
+  deductionsSource: string
   netAmount: Decimal | null  // null means "use request netAmount as-is"
 }> {
   if (requestPayslipLines && requestPayslipLines.length > 0) {
@@ -212,11 +213,11 @@ async function resolveDeductions(
     }
   }
 
-  // Fallback: no deduction data
+  // No effective tax card: the net typed by the user is the real figure
   return {
     payslipLines: null,
     pensionEmployerMonthly: null,
-    deductionsSource: null,
+    deductionsSource: 'MANUAL',
     netAmount: null,
   }
 }
@@ -229,7 +230,7 @@ async function resolveDeductions(
  * Records with deductionsSource = 'MANUAL' are never touched.
  * For each record the applicable tax card is the most recent one whose
  * effectiveFrom ≤ the record date.  Records with no applicable card are
- * skipped (deductionsSource stays null until a card is added for that period).
+ * skipped.
  */
 export async function recalculateSalaryDeductions(jobId: string, jobCountry: string): Promise<void> {
   if (jobCountry !== 'DK') return
@@ -237,8 +238,10 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
   const taxCards = await prisma.taxCardSettings.findMany({ where: { jobId } })
   if (taxCards.length === 0) return
 
+  // NOT alone would skip rows without a source: in SQL, NULL is neither equal nor unequal
+  const notManual = { OR: [{ deductionsSource: null }, { deductionsSource: { not: 'MANUAL' } }] }
   const salaryRecords = await prisma.salaryRecord.findMany({
-    where: { jobId, NOT: { deductionsSource: 'MANUAL' } },
+    where: { jobId, ...notManual },
   })
   for (const record of salaryRecords) {
     const card = pickTaxCardAt(taxCards, record.effectiveFrom)
@@ -257,7 +260,7 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
   }
 
   const overrides = await prisma.monthlyIncomeOverride.findMany({
-    where: { jobId, NOT: { deductionsSource: 'MANUAL' } },
+    where: { jobId, ...notManual },
   })
   for (const override of overrides) {
     // UTC month start: comparable with effectiveFrom stored as UTC midnight
@@ -521,7 +524,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         currencyCode: currency,
         rateUsed: rate !== null ? new Decimal(rate) : null,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : undefined,
+        payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : Prisma.DbNull,
         pensionEmployerMonthly: deductions.pensionEmployerMonthly,
         deductionsSource: deductions.deductionsSource,
       },
@@ -589,7 +592,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const resolvedNet = deductions.netAmount ?? new Decimal(netAmount)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const deductionData: any = {
-      payslipLines: deductions.payslipLines ?? undefined,
+      payslipLines: deductions.payslipLines ?? Prisma.DbNull,
       pensionEmployerMonthly: deductions.pensionEmployerMonthly,
       deductionsSource: deductions.deductionsSource,
     }

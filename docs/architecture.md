@@ -398,8 +398,10 @@ Optional AI enhancement may call only a local/self-hosted HTTP model endpoint co
 `tax_card_settings` stores the active tax card per job. The API calculates deductions in this order:
 1. Pre-AM deductions: brutto items + pension employee % + ATP
 2. AM-bidrag: 8% of AM-indkomst (truncated to whole DKK)
-3. A-skat: bottom tax + top-skat (both truncated to whole DKK)
+3. A-skat: the tax card's trækprocent of what's left after personfradrag (truncated to whole DKK). Top tax is not added: the trækprocent already includes it
 4. Net = gross − preAmTotal − amBidrag − aSkat
+
+Net pay typed without an effective tax card is stored as `MANUAL` and never recalculated. Records with no `deductionsSource` (from before it existed) are calculated from the tax card effective in the month.
 
 The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-implemented in the frontend (`apps/web/src/lib/danishTaxPreview.ts`) for live preview before submission.
 

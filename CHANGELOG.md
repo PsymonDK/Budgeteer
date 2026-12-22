@@ -14,11 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
+- **Danish tax estimate without the extra top tax (#291)** — the estimate added 15% above 49,075 DKK a month (the 2024 rule) on top of the tax card's percentage, which already includes top tax, so net pay was too low for high salaries. Net pay already stored is only updated when you save the job's tax card again; compare the result with a payslip.
+
 
 ### Fixed
 - **Unpaid December payments after New Year (#287)** — payments still open when the year closes can be marked paid until 31 March. They stay in the reminders and show on the dashboard as "Still open from 2026", Mark-as-paid links keep working, and automatic transfers missed over New Year are caught up. Pay/No-pay no longer closes unpaid manual December items. Everything else in a closed year stays read-only.
 - **Edits that weren't saved (#288)** — changing an expense, savings entry or bonus from a foreign currency back to the base currency now sticks, and emptying a field (notes, period, employer, job end date, tax card fields, override note) clears it instead of silently keeping the old value. A savings entry without a category can be edited again.
 - **Shares and transfers that didn't match (#290)** — on Pay/No-pay budgets the members' shares no longer count payments that aren't due that month, or a month's average once a payment is ticked off. Months that have passed keep the transfer that was planned for them instead of being rewritten when the budget changes.
+- **Net pay you typed yourself (#291)** — net pay entered without a tax card for that date is kept as typed when a tax card is added later. Older records that the budget already recalculated now show the same amount in the salary list once the tax card is saved, and the preview uses the tax card in effect on the chosen date, like the saved result.
 
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 

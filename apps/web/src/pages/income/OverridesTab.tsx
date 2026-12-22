@@ -65,7 +65,7 @@ export function OverridesTab({ jobs, allJobsOverrides, fmt, overrideEditor, pays
                           <td className="py-2 pr-4 text-white">
                             <div className="flex items-center gap-2">
                               <span>{MONTHS[o.month - 1]} {o.year}</span>
-                              {o.deductionsSource && (
+                              {(o.deductionsSource === 'PAYSLIP_IMPORT' || !!o.payslipLines?.some((l) => !l.isCalculated)) && (
                                 <span className={`text-xs px-1.5 py-0.5 rounded border ${
                                   o.deductionsSource === 'PAYSLIP_IMPORT'
                                     ? 'bg-green-900/50 text-green-300 border-green-700'
