@@ -1,5 +1,6 @@
 import { prisma } from './prisma'
 import { daysInMonth } from './payments'
+import { followedYearsWhere } from './yearEnd'
 
 /**
  * Which of a budget year's transfers an automatic (standing-order) transfer has already
@@ -25,14 +26,14 @@ export function planTransferAutoPay(
 
 /**
  * Marks automatic transfers paid at their planned amount once their due day has come, in
- * each household's ACTIVE budget year. Runs daily and at startup (catching up after
+ * each household's ACTIVE budget year, and last year's until 31 March. Runs daily and at startup (catching up after
  * downtime), and when a household switches its transfer to automatic. Pass `householdId`
  * to limit it to one household. Returns how many transfers were marked.
  */
 export async function runTransferAutoPay(now: Date = new Date(), householdId?: string): Promise<number> {
   const budgetYears = await prisma.budgetYear.findMany({
     where: {
-      status: 'ACTIVE',
+      ...(await followedYearsWhere(now)),
       household: { isActive: true, transferPaymentMethod: 'AUTOMATIC', ...(householdId && { id: householdId }) },
     },
     select: {

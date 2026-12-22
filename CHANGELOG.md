@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Missing next year's budget (#287)** — in December the household dashboard says so when there is no budget for next year yet, with a link to Budget years. After New Year it explains what's missing instead of only "No active budget year".
+
+### Fixed
+- **Unpaid December payments after New Year (#287)** — payments still open when the year closes can be marked paid until 31 March. They stay in the reminders and show on the dashboard as "Still open from 2026", Mark-as-paid links keep working, and automatic transfers missed over New Year are caught up. Pay/No-pay no longer closes unpaid manual December items. Everything else in a closed year stays read-only.
+
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
 ### Added

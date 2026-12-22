@@ -5,6 +5,7 @@ import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { assertBudgetYearAccess, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
 import { recalculateTransfer } from '../lib/budgetTransfer'
+import { paymentsOpen } from '../lib/yearEnd'
 import { calcIncomeForYear, getIncomeReferenceDate } from '../lib/incomeCalc'
 import { computeIncomeShares } from '../lib/incomeShare'
 
@@ -36,7 +37,7 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
 
     const budgetYear = await assertBudgetYearAccess(id, userId, role === 'SYSTEM_ADMIN')
     if (!budgetYear) return reply.status(403).send({ error: 'Forbidden' })
-    if (budgetYear.status === 'RETIRED') {
+    if (!paymentsOpen(budgetYear)) {
       return reply.status(400).send({ error: 'Retired budget years are read-only', code: 'BUDGET_YEAR_READ_ONLY' })
     }
 
@@ -74,7 +75,7 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
 
     const budgetYear = await assertBudgetYearAccess(id, userId, role === 'SYSTEM_ADMIN')
     if (!budgetYear) return reply.status(403).send({ error: 'Forbidden' })
-    if (budgetYear.status === 'RETIRED') {
+    if (!paymentsOpen(budgetYear)) {
       return reply.status(400).send({ error: 'Retired budget years are read-only', code: 'BUDGET_YEAR_READ_ONLY' })
     }
 

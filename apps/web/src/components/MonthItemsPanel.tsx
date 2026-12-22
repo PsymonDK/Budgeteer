@@ -69,7 +69,7 @@ const DISMISS_LABEL: Record<DismissReason, string> = { PAID_ELSEWHERE: 'Paid els
  * month; in the other models it stays on the list as overdue. A manually made household
  * transfer is listed first. Renders nothing when nothing is paid by hand.
  */
-export function MonthItemsPanel({ budgetYearId, fmt }: { budgetYearId: string; fmt: (v: number | string) => string }) {
+export function MonthItemsPanel({ budgetYearId, fmt, title = 'To pay by hand' }: { budgetYearId: string; fmt: (v: number | string) => string; title?: string }) {
   const queryClient = useQueryClient()
   // undefined = let the API pick the current month of the budget year
   const [month, setMonth] = useState<number | undefined>(undefined)
@@ -128,7 +128,7 @@ export function MonthItemsPanel({ budgetYearId, fmt }: { budgetYearId: string; f
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
         <div className="flex items-center gap-2">
           <ListChecks size={16} className="text-amber-400" aria-hidden="true" />
-          <h2 className="font-mono text-xs font-medium text-gray-400 uppercase tracking-widest">To pay by hand</h2>
+          <h2 className="font-mono text-xs font-medium text-gray-400 uppercase tracking-widest">{title}</h2>
         </div>
         <div className="flex items-center gap-1 text-sm text-gray-300">
           <button

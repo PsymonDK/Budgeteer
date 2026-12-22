@@ -322,8 +322,15 @@ export function planMonthClose(
 /**
  * Closes a month: PENDING manual occurrences become SKIPPED, PENDING automatic ones PAID
  * (see planMonthClose). Only PENDING rows are touched, so it's safe to run repeatedly.
+ * At the year boundary there's no next month to carry into: `keepManual` leaves unpaid
+ * manual items PENDING so they can still be marked paid.
  */
-export async function closePayNoPayMonth(budgetYearId: string, year: number, month: number): Promise<void> {
+export async function closePayNoPayMonth(
+  budgetYearId: string,
+  year: number,
+  month: number,
+  options: { keepManual?: boolean } = {},
+): Promise<void> {
   const [expenseOccs, savingsOccs] = await Promise.all([
     prisma.expenseOccurrence.findMany({
       where: { expense: { budgetYearId, ...notDeleted }, year, month, status: 'PENDING' },
@@ -337,6 +344,7 @@ export async function closePayNoPayMonth(budgetYearId: string, year: number, mon
   const expPlan = planMonthClose(expenseOccs.map((o) => ({ ...o, paymentMethod: o.expense.paymentMethod })))
   const savPlan = planMonthClose(savingsOccs.map((o) => ({ ...o, paymentMethod: o.savingsEntry.paymentMethod })))
   const paidAt = new Date()
+  if (options.keepManual) { expPlan.skip = []; savPlan.skip = [] }
 
   await prisma.$transaction([
     prisma.expenseOccurrence.updateMany({ where: { id: { in: expPlan.skip }, status: 'PENDING' }, data: { status: 'SKIPPED' } }),

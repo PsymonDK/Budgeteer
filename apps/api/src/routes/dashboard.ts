@@ -10,6 +10,7 @@ import { incomeSplitPct } from '../lib/calculations'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct, splitByShares } from '../lib/incomeShare'
 import { buildIncomeFlow } from '../lib/incomeFlow'
+import { findOpenPreviousYear, missingBudgetYear } from '../lib/yearEnd'
 
 export async function dashboardRoutes(fastify: FastifyInstance) {
   // ── GET /me/summary ──────────────────────────────────────────────────────────
@@ -173,9 +174,18 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       activeBudgetYear = pickDefaultBudgetYear(defaultYears)
     }
 
+    // Around New Year: last year's budget while it has payments left to mark, and the budget
+    // year that should exist by now but doesn't. Not part of a historical view.
+    const [previousYearOpen, regularYears] = requestedYearId ? [null, []] : await Promise.all([
+      findOpenPreviousYear(householdId),
+      prisma.budgetYear.findMany({ where: { householdId, status: { not: 'SIMULATION' } }, select: { year: true, status: true } }),
+    ])
+    const yearEnd = { previousYearOpen, missingBudgetYear: missingBudgetYear(regularYears) }
+
     if (!activeBudgetYear) {
       return reply.send({
         budgetYear: null,
+        ...yearEnd,
         income: { totalMonthly: '0.00', members: [] },
         expenses: { totalMonthly: '0.00', items: [], byCategory: [] },
         savings: { totalMonthly: '0.00' },
@@ -341,6 +351,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
 
     return reply.send({
       budgetYear: { id: activeBudgetYear.id, year: activeBudgetYear.year, status: activeBudgetYear.status },
+      ...yearEnd,
       income: { totalMonthly: totalMonthlyIncome.toFixed(2), members: incomeMembers },
       expenses: {
         totalMonthly: totalMonthlyExpenses.toFixed(2),

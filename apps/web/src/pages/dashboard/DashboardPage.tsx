@@ -26,7 +26,7 @@ import { Page } from '../../components/Page'
 import { Widget, WidgetGrid } from '../../components/WidgetGrid'
 import { StatusBadge } from '../../components/StatusBadge'
 import { statusLabel } from '../../lib/budgetYear'
-import { TriangleAlert, X } from 'lucide-react'
+import { CalendarPlus, TriangleAlert, X } from 'lucide-react'
 
 export function DashboardPage() {
   const { id: householdId } = useParams<{ id: string }>()
@@ -153,6 +153,22 @@ export function DashboardPage() {
   if (warnings?.noSavings) activeWarnings.push({ key: 'noSavings', message: 'No savings entries for this budget year.' })
   if (warnings?.unnamedSimulations) activeWarnings.push({ key: 'unnamedSimulations', message: 'You have unnamed budget simulations.' })
 
+  const missingYear = summary?.missingBudgetYear ?? null
+  const createYearLink = (
+    <Link to={`/households/${householdId}/budget-years`} className="text-amber-400 hover:text-amber-300 text-sm underline underline-offset-2">
+      Go to Budget years
+    </Link>
+  )
+
+  // January to March: what's left to mark paid from last year's budget
+  const previousYearPanel = summary?.previousYearOpen && (
+    <MonthItemsPanel
+      budgetYearId={summary.previousYearOpen.id}
+      title={`Still open from ${summary.previousYearOpen.year}`}
+      fmt={fmt}
+    />
+  )
+
   const visibleWarnings = activeWarnings.filter((w) => !dismissed.has(w.key))
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -193,15 +209,41 @@ export function DashboardPage() {
         </div>
       )}
 
+      {/* Next year's budget doesn't exist yet (December) */}
+      {summary?.budgetYear && missingYear && !dismissed.has('missingYear') && (
+        <div className="flex items-center justify-between gap-3 bg-gray-900 border border-gray-800 px-4 py-3 rounded-md text-sm text-gray-200 mb-6">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <CalendarPlus size={16} className="shrink-0 text-amber-400" aria-hidden="true" />
+            There is no budget for {missingYear} yet. Copy this year's to keep the dashboard going after New Year.
+            {createYearLink}
+          </span>
+          <button onClick={() => dismiss('missingYear')} aria-label="Dismiss" className="p-1 -m-1 text-gray-400 hover:text-gray-200 transition-colors">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {isLoading ? (
         <PageLoader />
       ) : !summary?.budgetYear ? (
-        <div className="text-center py-20 text-gray-500">
-          <p className="mb-2">No active budget year for this household.</p>
-          <Link to={`/households/${householdId}/expenses`} className="text-amber-400 hover:text-amber-300 text-sm">
-            Set up expenses to create a budget year →
-          </Link>
-        </div>
+        <>
+          <div className="text-center py-20 text-gray-400">
+            {missingYear ? (
+              <>
+                <p className="mb-2">There is no budget for {missingYear} yet. Copy last year's or start a new one.</p>
+                {createYearLink}
+              </>
+            ) : (
+              <>
+                <p className="mb-2">No active budget year for this household.</p>
+                <Link to={`/households/${householdId}/expenses`} className="text-amber-400 hover:text-amber-300 text-sm">
+                  Set up expenses to create a budget year →
+                </Link>
+              </>
+            )}
+          </div>
+          {previousYearPanel}
+        </>
       ) : (
         <>
           {/* Spans per column count (2 / 3 / 4 / 6). Order matters: the grid fills gaps with later, smaller tiles. */}
@@ -238,6 +280,8 @@ export function DashboardPage() {
                 />
               </Widget>
             )}
+
+            {previousYearPanel && <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>{previousYearPanel}</Widget>}
 
             {/* Pay/No-pay: per-item paid checklist for the month */}
             {summary?.budgetYear?.id && (

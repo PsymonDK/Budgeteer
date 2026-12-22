@@ -242,7 +242,7 @@ budgeteer/
 - Members mark MANUAL items PAID one by one or all at once (`actualAmount` = amount due; "mark all" for the current month includes overdue items), or DISMISS them as paid elsewhere or skipped; dismissed items count as done, are never carried over, and still count in a PAY_NO_PAY month's transfer. AUTOMATIC items aren't listed and can't be toggled (409 `OCCURRENCE_AUTOMATIC`)
 - Switching budget model rewrites no history: PAY_NO_PAY adopts existing rows (re-syncing PENDING amounts), and the other models keep their manual rows
 - Month rollover (1st of the month automation) closes the previous month (`closePayNoPayMonth`, planned by `planMonthClose`): PENDING AUTOMATIC → PAID with the full amount due, PENDING MANUAL → SKIPPED, and each closed item's unpaid balance becomes `carriedAmount` on next month's row. Carry is derived from the closed rows, so re-running is idempotent. Switching an entry's payment method rewrites no rows; the next close applies it
-- At the year boundary December is closed without carry — the new year's expenses are separate rows
+- At the year boundary only December's AUTOMATIC items are closed. Unpaid MANUAL items can't carry into the new year (its expenses are separate rows), so they stay PENDING on last year's list
 
 **currencies** — admin-managed catalog of available currencies
 - code (PK), name, isEnabled
@@ -420,7 +420,8 @@ The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-imple
 - Manually retired current/future regular years can be restored to their date-derived status or hard-deleted; past retired regular years remain protected history
 - Simulations override date logic — always editable
 - Multiple simulations per year allowed, each with a unique name
-- Retired budget years are read-only
+- Retired budget years are read-only, with one exception: payment status. Last calendar year's occurrences and transfers can be marked until 31 March (`paymentsOpen` in `lib/yearEnd.ts`), stay in reminders, and are listed on the household dashboard as "Still open from <year>" (`previousYearOpen` on the summary). Amounts, entries and income never change
+- `missingBudgetYear` on the summary flags a budget that should exist by now: next year's in December, or the current year's after New Year
 - Default household and user dashboards select the active regular budget year first; if no active year exists, they fall back to the earliest future regular year
 
 ---
