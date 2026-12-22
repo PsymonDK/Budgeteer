@@ -23,6 +23,8 @@ export async function payslipRoutes(fastify: FastifyInstance) {
    */
   fastify.post('/jobs/:id/payslips/parse', {
     onRequest: [authenticate],
+    // A 10 MB file grows by a third as base64; Fastify's default limit is 1 MB
+    bodyLimit: 14 * 1024 * 1024,
   }, async (request, reply) => {
     if (!process.env.ANTHROPIC_API_KEY) {
       return reply.status(503).send({ error: 'AI parsing is not enabled on this server', code: 'AI_NOT_CONFIGURED' })
