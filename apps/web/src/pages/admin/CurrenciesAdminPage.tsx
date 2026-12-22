@@ -219,12 +219,12 @@ export function CurrenciesAdminPage() {
                 type="number"
                 step="any"
                 min="0.000001"
-                placeholder="e.g. 0.134"
+                placeholder="e.g. 7.46"
                 value={addRate}
                 onChange={(e) => setAddRate(e.target.value)}
                 required
               />
-              <p className="text-xs text-gray-500 mt-1">Units of this currency per 1 unit of the base currency.</p>
+              <p className="text-xs text-gray-500 mt-1">What 1 unit of this currency costs in the base currency, e.g. 7.46 for EUR when the base is DKK. The daily sync replaces it for currencies Danmarks Nationalbank publishes.</p>
             </div>
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setAddOpen(false)} className={secondaryBtn}>

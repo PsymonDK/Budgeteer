@@ -54,7 +54,10 @@ export async function syncRates(): Promise<number> {
   // today's rows instead of adding duplicates (the history is kept for locking
   // past entries at their payment-date rate)
   const startOfDay = new Date(Date.UTC(fetchedDate.getUTCFullYear(), fetchedDate.getUTCMonth(), fetchedDate.getUTCDate()))
-  await prisma.currencyRate.deleteMany({ where: { baseCurrency: BASE_CURRENCY, fetchedDate: { gte: startOfDay } } })
+  // Only currencies in the feed: a rate entered by hand for another one has nothing to replace it
+  await prisma.currencyRate.deleteMany({
+    where: { baseCurrency: BASE_CURRENCY, fetchedDate: { gte: startOfDay }, currencyCode: { in: currencies.map((c) => c.code) } },
+  })
   await prisma.currencyRate.createMany({
     data: currencies.map(({ code, rate }) => ({
       currencyCode: code,
@@ -75,6 +78,16 @@ export async function syncRates(): Promise<number> {
   }
 
   return currencies.length
+}
+
+/** Stores a rate entered by hand and re-prices what isn't locked at an earlier rate, like the daily sync. */
+export async function setManualRate(currencyCode: string, rate: number): Promise<void> {
+  await prisma.currencyRate.create({
+    data: { currencyCode, rate, baseCurrency: BASE_CURRENCY, fetchedDate: new Date() },
+  })
+  for (const budgetYearId of await recalcUnlockedEntries(new Map([[currencyCode, new Decimal(rate)]]))) {
+    await recalculateTransfer(budgetYearId)
+  }
 }
 
 export async function getLatestRate(currencyCode: string): Promise<number | null> {

@@ -1,3 +1,4 @@
+import { selectableCurrencies } from '../../lib/currencies'
 import type { Currency } from '../../api/types'
 import { Modal } from '../../components/Modal'
 import { FormError } from '../../components/FormError'
@@ -48,7 +49,7 @@ export function BonusModal({ editor, jobs, currencies, baseCurrency }: BonusModa
             <select id="bonus-modal-currency" value={bonusForm.currencyCode} onChange={(e) => setBonusForm({ ...bonusForm, currencyCode: e.target.value })}
               className={inputClass}>
               <option value={baseCurrency}>{baseCurrency}</option>
-              {currencies.filter((c) => c.code !== baseCurrency).map((c) => (
+              {selectableCurrencies(currencies, baseCurrency, bonusForm.currencyCode).map((c) => (
                 <option key={c.code} value={c.code}>{c.code}</option>
               ))}
             </select>

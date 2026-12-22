@@ -1,3 +1,4 @@
+import { selectableCurrencies } from '../../lib/currencies'
 import type { Currency } from '../../api/types'
 import { Modal } from '../../components/Modal'
 import { FormError } from '../../components/FormError'
@@ -90,7 +91,7 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
             <select id="salary-history-modal-currency" value={salaryForm.currencyCode} onChange={(e) => setSalaryForm({ ...salaryForm, currencyCode: e.target.value })}
               className={inputClass}>
               <option value={baseCurrency}>{baseCurrency}</option>
-              {currencies.filter((c) => c.code !== baseCurrency).map((c) => (
+              {selectableCurrencies(currencies, baseCurrency, salaryForm.currencyCode).map((c) => (
                 <option key={c.code} value={c.code}>{c.code}</option>
               ))}
             </select>

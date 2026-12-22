@@ -1,3 +1,4 @@
+import { selectableCurrencies } from '../../lib/currencies'
 import type { Currency } from '../../api/types'
 import { FREQUENCIES, type Frequency, calcMonthly } from '../../lib/constants'
 import { inputClass } from '../../lib/styles'
@@ -67,7 +68,7 @@ export function EntryAmountFields({ value, onChange, currencies, baseCurrency, f
             className={inputClass}
           >
             <option value={baseCurrency}>{baseCurrency} (base)</option>
-            {currencies.filter((c) => c.code !== baseCurrency).sort((a, b) => a.code.localeCompare(b.code)).map((c) => (
+            {selectableCurrencies(currencies, baseCurrency, value.currencyCode).sort((a, b) => a.code.localeCompare(b.code)).map((c) => (
               <option key={c.code} value={c.code}>{c.code}</option>
             ))}
           </select>
