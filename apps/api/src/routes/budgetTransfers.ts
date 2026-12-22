@@ -1,10 +1,10 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
-import { prisma, notDeleted } from '../lib/prisma'
+import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { assertBudgetYearAccess, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
-import { recalculateTransfer } from '../lib/budgetTransfer'
+import { effectiveCurrentMonth, loadMonthObligations, recalculateTransfer } from '../lib/budgetTransfer'
 import { paymentsOpen } from '../lib/yearEnd'
 import { calcIncomeForYear, getIncomeReferenceDate } from '../lib/incomeCalc'
 import { computeIncomeShares } from '../lib/incomeShare'
@@ -153,23 +153,9 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     ])
 
     // PAY_NO_PAY: the target month's obligations (paid or not), matching its transfer amount
-    let expOccMap = new Map<string, { scheduledAmount: { toString(): string }; carriedAmount: { toString(): string } }>()
-    let savOccMap = new Map<string, { scheduledAmount: { toString(): string }; carriedAmount: { toString(): string } }>()
-
-    if (budgetModel === 'PAY_NO_PAY') {
-      const [expOccs, savOccs] = await Promise.all([
-        prisma.expenseOccurrence.findMany({
-          where: { expense: { budgetYearId: id, ...notDeleted }, year: targetYear, month: targetMonth, status: { not: 'SKIPPED' } },
-          select: { expenseId: true, scheduledAmount: true, carriedAmount: true },
-        }),
-        prisma.savingsOccurrence.findMany({
-          where: { savingsEntry: { budgetYearId: id, ...notDeleted }, year: targetYear, month: targetMonth, status: { not: 'SKIPPED' } },
-          select: { savingsEntryId: true, scheduledAmount: true, carriedAmount: true },
-        }),
-      ])
-      expOccMap = new Map(expOccs.map((o) => [o.expenseId, o]))
-      savOccMap = new Map(savOccs.map((o) => [o.savingsEntryId, o]))
-    }
+    const obligation = budgetModel === 'PAY_NO_PAY' ? await loadMonthObligations(id, targetYear, targetMonth) : () => undefined
+    const itemAmount = (item: { id: string; _kind: 'expense' | 'savings' } & Parameters<typeof resolveEffectiveAmount>[0]) =>
+      resolveEffectiveAmount(item, budgetModel, obligation(item._kind, item.id))
 
     const memberIds = members.map((m) => m.userId)
     const memberCount = memberIds.length
@@ -212,11 +198,14 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const taggedSavings = savings.map((s) => ({ ...s, _kind: 'savings' as const }))
     const allItems = [...taggedExpenses, ...taggedSavings]
 
+    // A transfer from a month that has passed keeps its planned amount, while the items below
+    // may have changed since: split that amount in the proportions of the current items.
+    const itemsTotal = allItems.reduce((sum, item) => sum + itemAmount(item), 0)
+    const isPastTransfer = nextPending !== null && nextPending.month < effectiveCurrentMonth(nextPending.year, now)
+    const scale = isPastTransfer && itemsTotal > 0 ? parseFloat(nextPending.calculatedAmount.toString()) / itemsTotal : 1
+
     for (const item of allItems) {
-      const occ = budgetModel === 'PAY_NO_PAY'
-        ? (item._kind === 'expense' ? expOccMap.get(item.id) : savOccMap.get(item.id))
-        : undefined
-      const me = resolveEffectiveAmount(item, budgetModel, occ)
+      const me = itemAmount(item) * scale
       const accountKey = item.account?.id ?? '__untagged__'
       const accountId = item.account?.id ?? null
       const accountName = item.account?.name ?? 'Untagged'

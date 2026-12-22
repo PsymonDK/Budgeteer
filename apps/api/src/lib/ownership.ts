@@ -180,10 +180,10 @@ interface OccurrenceAmounts {
  *
  * - AVERAGE: always monthlyEquivalent
  * - FORWARD_LOOKING: forwardMonthlyEquivalent if set, else monthlyEquivalent.
- *   Note: SavingsEntry.forwardMonthlyEquivalent is not written by recalculateForwardLooking
- *   (only expenses are), so savings entries always fall back to monthlyEquivalent here.
- * - PAY_NO_PAY: scheduledAmount + carriedAmount from the occurrence row, or monthlyEquivalent
- *   if no occurrence has been seeded yet for this month.
+ *   Savings are the same every month, so they have no forward amount and use monthlyEquivalent,
+ *   as the transfer does.
+ * - PAY_NO_PAY: scheduledAmount + carriedAmount for the month (zero when nothing is due, see
+ *   loadMonthObligations), or monthlyEquivalent if the month has no occurrences at all.
  */
 export function resolveEffectiveAmount(
   item: {

@@ -29,10 +29,13 @@ export async function recalculateTransfer(budgetYearId: string): Promise<void> {
   const year = budgetYear.year
   const currentMonth = effectiveCurrentMonth(year)
 
-  const expenses = await prisma.expense.findMany({
-    where: { budgetYearId },
-    select: { id: true, monthlyEquivalent: true, startMonth: true, endMonth: true },
-  })
+  const [expenses, savings] = await Promise.all([
+    prisma.expense.findMany({
+      where: { budgetYearId },
+      select: { id: true, monthlyEquivalent: true, startMonth: true, endMonth: true },
+    }),
+    prisma.savingsEntry.findMany({ where: { budgetYearId }, select: { monthlyEquivalent: true } }),
+  ])
 
   const existingTransfers = await prisma.budgetTransfer.findMany({ where: { budgetYearId } })
   const byMonth = new Map(existingTransfers.map((t) => [t.month, t]))
@@ -42,13 +45,14 @@ export async function recalculateTransfer(budgetYearId: string): Promise<void> {
     return
   }
 
-  const perMonth = expenses.reduce(
-    (sum, e) => sum.add(new Decimal(e.monthlyEquivalent.toString())),
-    new Decimal(0),
-  )
+  // The transfer covers expenses and savings, like the members' shares of it
+  const total = (items: { monthlyEquivalent: Decimal }[]) =>
+    items.reduce((sum, e) => sum.add(new Decimal(e.monthlyEquivalent.toString())), new Decimal(0))
+  const savingsPerMonth = total(savings)
+  const perMonth = total(expenses).add(savingsPerMonth)
 
   if (budgetModel === 'FORWARD_LOOKING') {
-    await recalculateForwardLooking(budgetYearId, year, currentMonth, expenses, byMonth, perMonth)
+    await recalculateForwardLooking(budgetYearId, year, currentMonth, expenses, byMonth, perMonth, savingsPerMonth)
     await syncOccurrences(budgetYearId, year, currentMonth, 'MANUAL_ONLY')
     return
   }
@@ -59,18 +63,38 @@ export async function recalculateTransfer(budgetYearId: string): Promise<void> {
     data: { forwardMonthlyEquivalent: null },
   })
 
-  for (let m = 1; m <= 12; m++) {
-    const existing = byMonth.get(m)
-    if (existing && (existing.status === 'PAID' || existing.status === 'ADJUSTED')) continue
-
-    await prisma.budgetTransfer.upsert({
-      where: { budgetYearId_month_year: { budgetYearId, month: m, year } },
-      create: { budgetYearId, year, month: m, calculatedAmount: perMonth, calculatedAt: new Date() },
-      update: { calculatedAmount: perMonth, calculatedAt: new Date() },
-    })
-  }
+  await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, () => perMonth))
 
   await syncOccurrences(budgetYearId, year, currentMonth, 'MANUAL_ONLY')
+}
+
+/**
+ * The months whose planned transfer should be written: the current and later months unless
+ * already paid, and past months only when they have no transfer yet. What was planned for a
+ * month that has passed is history, so later edits to the budget don't rewrite it.
+ */
+export function planTransfers(
+  existing: Map<number, { status: string }>,
+  currentMonth: number,
+  amountFor: (month: number) => Decimal,
+): { month: number; amount: Decimal }[] {
+  const plan: { month: number; amount: Decimal }[] = []
+  for (let month = 1; month <= 12; month++) {
+    const transfer = existing.get(month)
+    if (transfer && (transfer.status !== 'PENDING' || month < currentMonth)) continue
+    plan.push({ month, amount: amountFor(month) })
+  }
+  return plan
+}
+
+async function saveTransfers(budgetYearId: string, year: number, plan: { month: number; amount: Decimal }[]): Promise<void> {
+  for (const { month, amount } of plan) {
+    await prisma.budgetTransfer.upsert({
+      where: { budgetYearId_month_year: { budgetYearId, month, year } },
+      create: { budgetYearId, year, month, calculatedAmount: amount, calculatedAt: new Date() },
+      update: { calculatedAmount: amount, calculatedAt: new Date() },
+    })
+  }
 }
 
 async function recalculateForwardLooking(
@@ -80,12 +104,14 @@ async function recalculateForwardLooking(
   expenses: ScheduleSource[],
   byMonth: Map<number, { status: string }>,
   perMonth: Decimal,
+  savingsPerMonth: Decimal,
 ): Promise<void> {
-  const forwardAmount = calcForwardMonthlyNeed(expenses, currentMonth)
+  // Savings are the same every month, so only expenses need the forward calculation
+  const forwardAmount = calcForwardMonthlyNeed(expenses, currentMonth).add(savingsPerMonth)
   const remainingMonths = 13 - currentMonth
 
   // Write each expense's per-active-month share of the forward need to forwardMonthlyEquivalent.
-  // Uses the same per-expense decomposition as calcForwardMonthlyNeed so that SUM equals forwardAmount.
+  // Uses the same per-expense decomposition as calcForwardMonthlyNeed so that SUM equals the expense part of forwardAmount.
   await Promise.all(
     expenses.map((e) => {
       let fwd: Decimal
@@ -107,18 +133,7 @@ async function recalculateForwardLooking(
     }),
   )
 
-  for (let m = 1; m <= 12; m++) {
-    const existing = byMonth.get(m)
-    if (existing && (existing.status === 'PAID' || existing.status === 'ADJUSTED')) continue
-
-    const calculatedAmount = m < currentMonth ? perMonth : forwardAmount
-
-    await prisma.budgetTransfer.upsert({
-      where: { budgetYearId_month_year: { budgetYearId, month: m, year } },
-      create: { budgetYearId, year, month: m, calculatedAmount, calculatedAt: new Date() },
-      update: { calculatedAmount, calculatedAt: new Date() },
-    })
-  }
+  await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, (m) => (m < currentMonth ? perMonth : forwardAmount)))
 }
 
 // ── Occurrences ──────────────────────────────────────────────────────────────
@@ -206,20 +221,43 @@ async function recalculatePayNoPay(
   ])
   const occByMonth = sumMonthObligations([...expOccs, ...savOccs])
 
-  for (let m = 1; m <= 12; m++) {
-    const existing = byMonth.get(m)
-    if (existing && (existing.status === 'PAID' || existing.status === 'ADJUSTED')) continue
-    // Closed months are history: keep an existing transfer as recorded
-    if (existing && m < currentMonth) continue
+  await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, (m) => occByMonth.get(m) ?? new Decimal(0)))
+}
 
-    const calculatedAmount = occByMonth.get(m) ?? new Decimal(0)
+export type MonthObligation = { scheduledAmount: Decimal; carriedAmount: Decimal }
 
-    await prisma.budgetTransfer.upsert({
-      where: { budgetYearId_month_year: { budgetYearId, month: m, year } },
-      create: { budgetYearId, year, month: m, calculatedAmount, calculatedAt: new Date() },
-      update: { calculatedAmount, calculatedAt: new Date() },
-    })
-  }
+/**
+ * What each entry owes in a Pay/No-pay month, matching that month's transfer: paid or not,
+ * without rows that were carried to a later month. An entry with no row owes nothing that
+ * month; only when the month has no rows at all (a future or simulated year) is it undefined.
+ */
+export async function loadMonthObligations(
+  budgetYearId: string,
+  year: number,
+  month: number,
+): Promise<(kind: 'expense' | 'savings', entryId: string) => MonthObligation | undefined> {
+  const select = { scheduledAmount: true, carriedAmount: true, status: true }
+  const [expenseOccs, savingsOccs] = await Promise.all([
+    prisma.expenseOccurrence.findMany({
+      where: { expense: { budgetYearId, ...notDeleted }, year, month }, select: { ...select, expenseId: true },
+    }),
+    prisma.savingsOccurrence.findMany({
+      where: { savingsEntry: { budgetYearId, ...notDeleted }, year, month }, select: { ...select, savingsEntryId: true },
+    }),
+  ])
+  return monthObligations([
+    ...expenseOccs.map((o) => ({ ...o, kind: 'expense' as const, entryId: o.expenseId })),
+    ...savingsOccs.map((o) => ({ ...o, kind: 'savings' as const, entryId: o.savingsEntryId })),
+  ])
+}
+
+export function monthObligations(
+  rows: (MonthObligation & { kind: 'expense' | 'savings'; entryId: string; status: string })[],
+): (kind: 'expense' | 'savings', entryId: string) => MonthObligation | undefined {
+  if (rows.length === 0) return () => undefined
+  const nothing: MonthObligation = { scheduledAmount: new Decimal(0), carriedAmount: new Decimal(0) }
+  const byEntry = new Map(rows.filter((r) => r.status !== 'SKIPPED').map((r) => [`${r.kind}:${r.entryId}`, r]))
+  return (kind, entryId) => byEntry.get(`${kind}:${entryId}`) ?? nothing
 }
 
 /**

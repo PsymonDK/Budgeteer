@@ -12,9 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Missing next year's budget (#287)** — in December the household dashboard says so when there is no budget for next year yet, with a link to Budget years. After New Year it explains what's missing instead of only "No active budget year".
 
+### Changed
+- **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
+
 ### Fixed
 - **Unpaid December payments after New Year (#287)** — payments still open when the year closes can be marked paid until 31 March. They stay in the reminders and show on the dashboard as "Still open from 2026", Mark-as-paid links keep working, and automatic transfers missed over New Year are caught up. Pay/No-pay no longer closes unpaid manual December items. Everything else in a closed year stays read-only.
 - **Edits that weren't saved (#288)** — changing an expense, savings entry or bonus from a foreign currency back to the base currency now sticks, and emptying a field (notes, period, employer, job end date, tax card fields, override note) clears it instead of silently keeping the old value. A savings entry without a category can be edited again.
+- **Shares and transfers that didn't match (#290)** — on Pay/No-pay budgets the members' shares no longer count payments that aren't due that month, or a month's average once a payment is ticked off. Months that have passed keep the transfer that was planned for them instead of being rewritten when the budget changes.
 
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
