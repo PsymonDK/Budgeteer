@@ -315,7 +315,8 @@ budgeteer/
 
 **refresh_tokens** — refresh token store
 - token (SHA-256 of the client's token; rows from before hashing may hold the raw value until rotated), userId, expiresAt, revokedAt
-- Rotated tokens are marked `revokedAt` instead of deleted. Presenting one again after a 30-second grace window (concurrent tabs) is treated as theft and revokes all of the user's sessions. Expired tokens are purged daily
+- familyId (the sign-in it descends from), parentId (the token it replaced), both nullable
+- Rotated tokens are marked `revokedAt` instead of deleted, so presenting one again can reveal theft (rules under Auth flow). Expired tokens are purged daily
 
 **Sessions**
 - `users.sessionsValidAfter`: access tokens issued before it are rejected. Set (and all refresh tokens deleted) on password change, admin password reset, role change, deactivation, and conversion to a proxy user. `POST /users/me/change-password` returns a fresh `accessToken` and sets a new refresh cookie so the current client stays signed in
@@ -628,7 +629,8 @@ GET    /config
 
 - Login returns a JWT access token (15 min) in the body and sets the refresh token (7 days) as the `budgeteer_refresh` cookie: `httpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when the request arrived over HTTPS (`request.protocol`, which honours `X-Forwarded-Proto` from a `TRUST_PROXY` proxy; nginx forwards it). The refresh token never appears in a response body
 - The web client keeps the access token in memory only (`apps/web/src/api/client.ts`); after a reload it calls `POST /auth/refresh`, which reads the cookie. `localStorage` holds only a `user` hint, not a secret
-- Refresh token rotated on use; the response sets the new cookie. Concurrent refreshes in one tab share a request, and a tab that loses a rotation race retries once with the cookie the other tab received
+- Refresh token rotated on use; the response sets the new cookie. Concurrent refreshes in one tab share a request. A token that was just rotated (30 s, another tab) still gets a new pair, and so does one whose replacement was never used (24 h, the reply got lost)
+- Any other use of a rotated token counts as theft and ends that sign-in: tokens carry `familyId` (the sign-in) and `parentId` (the token they replaced). Other devices stay signed in
 - `POST /auth/refresh` and `/auth/logout` still accept `{ refreshToken }` in the body so sessions from before the cookie switch (token in `localStorage`) are exchanged for a cookie once; the client deletes the old keys when it does
 - Frontend silently refreshes on a 401 and only returns to /login when the refresh itself is rejected
 - Logout deletes the refresh token in the database and clears the cookie

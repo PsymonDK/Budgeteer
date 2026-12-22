@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { hashToken, issuedBeforeRevocation, refreshCookieOptions } from './sessions'
+import { LOST_REPLY_MS, REUSE_GRACE_MS, classifyRotatedToken, hashToken, issuedBeforeRevocation, refreshCookieOptions } from './sessions'
 
 describe('hashToken', () => {
   it('is a stable SHA-256 hex digest that differs from the token', () => {
@@ -29,6 +29,29 @@ describe('issuedBeforeRevocation', () => {
 
   it('rejects tokens without an issue time once sessions were revoked', () => {
     expect(issuedBeforeRevocation(undefined, revokedAt)).toBe(true)
+  })
+})
+
+describe('classifyRotatedToken', () => {
+  const revokedAt = new Date('2026-12-01T12:00:00Z')
+  const after = (ms: number) => new Date(revokedAt.getTime() + ms)
+  const unused = { revokedAt: null }
+  const used = { revokedAt: after(60_000) }
+
+  it('treats use right after the rotation as a race between tabs', () => {
+    expect(classifyRotatedToken(revokedAt, [unused], after(REUSE_GRACE_MS))).toBe('race')
+    expect(classifyRotatedToken(revokedAt, [], after(100))).toBe('race')
+  })
+
+  it('accepts a retry while the replacement was never used, for a day', () => {
+    expect(classifyRotatedToken(revokedAt, [unused], after(REUSE_GRACE_MS + 1))).toBe('lost-reply')
+    expect(classifyRotatedToken(revokedAt, [unused], after(LOST_REPLY_MS + 1))).toBe('reused')
+  })
+
+  it('is reuse once a replacement was used, or none is known', () => {
+    expect(classifyRotatedToken(revokedAt, [used], after(REUSE_GRACE_MS + 1))).toBe('reused')
+    expect(classifyRotatedToken(revokedAt, [unused, used], after(REUSE_GRACE_MS + 1))).toBe('reused')
+    expect(classifyRotatedToken(revokedAt, [], after(REUSE_GRACE_MS + 1))).toBe('reused')
   })
 })
 

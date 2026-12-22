@@ -3,7 +3,7 @@ import { z } from 'zod'
 import crypto from 'crypto'
 import { prisma } from '../lib/prisma'
 import { hashPassword, verifyPassword } from '../lib/password'
-import { ACCESS_TOKEN_TTL, REFRESH_COOKIE, hashToken, issueSession, refreshCookieOptions, rotateRefreshToken } from '../lib/sessions'
+import { ACCESS_TOKEN_TTL, REFRESH_COOKIE, endSession, hashToken, issueSession, refreshCookieOptions, rotateRefreshToken } from '../lib/sessions'
 
 const LoginSchema = z.object({
   email: z.email(),
@@ -27,7 +27,7 @@ export async function authRoutes(fastify: FastifyInstance) {
     fastify.jwt.sign(payload, { expiresIn: ACCESS_TOKEN_TTL })
 
   // POST /auth/login
-  fastify.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (request, reply) => {
+  fastify.post('/auth/login', { config: { rateLimit: { max: 10, timeWindow: '15 minutes', keyGenerator: (r) => r.ip } } }, async (request, reply) => {
     const result = LoginSchema.safeParse(request.body)
     if (!result.success) {
       return reply.status(400).send({ error: 'Invalid request body' })
@@ -89,8 +89,8 @@ export async function authRoutes(fastify: FastifyInstance) {
     })
   })
 
-  // POST /auth/refresh — rotates the refresh token; reuse of a rotated token revokes all sessions
-  fastify.post('/auth/refresh', { config: { rateLimit: { max: 60, timeWindow: '15 minutes' } } }, async (request, reply) => {
+  // POST /auth/refresh — rotates the refresh token; reuse of a rotated token ends that device's session
+  fastify.post('/auth/refresh', { config: { rateLimit: { max: 60, timeWindow: '15 minutes', keyGenerator: (r) => r.ip } } }, async (request, reply) => {
     const body = LegacyRefreshSchema.safeParse(request.body)
     const presented = request.cookies[REFRESH_COOKIE] ?? (body.success ? body.data?.refreshToken : undefined)
     const cookieOptions = refreshCookieOptions(request.protocol === 'https')
@@ -100,7 +100,7 @@ export async function authRoutes(fastify: FastifyInstance) {
 
     const rotated = await rotateRefreshToken(presented, sign)
     if (!rotated.ok) {
-      if (rotated.reason === 'reused') request.log.warn('Refresh token reuse detected; all sessions for the user were revoked')
+      if (rotated.reason === 'reused') request.log.warn('Refresh token reuse detected; that session was ended')
       return reply
         .clearCookie(REFRESH_COOKIE, cookieOptions)
         .status(401)
@@ -117,9 +117,8 @@ export async function authRoutes(fastify: FastifyInstance) {
     const presented = request.cookies[REFRESH_COOKIE] ?? (body.success ? body.data?.refreshToken : undefined)
     if (presented) {
       // Silently ignore if token not found — logout should always succeed
-      await prisma.refreshToken.deleteMany({
-        where: { token: { in: [hashToken(presented), presented] } },
-      })
+      const token = await prisma.refreshToken.findFirst({ where: { token: { in: [hashToken(presented), presented] } } })
+      if (token) await endSession(token.familyId ?? token.id)
     }
     return reply
       .clearCookie(REFRESH_COOKIE, refreshCookieOptions(request.protocol === 'https'))

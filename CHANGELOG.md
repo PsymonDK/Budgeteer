@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edits that weren't saved (#288)** — changing an expense, savings entry or bonus from a foreign currency back to the base currency now sticks, and emptying a field (notes, period, employer, job end date, tax card fields, override note) clears it instead of silently keeping the old value. A savings entry without a category can be edited again.
 - **Shares and transfers that didn't match (#290)** — on Pay/No-pay budgets the members' shares no longer count payments that aren't due that month, or a month's average once a payment is ticked off. Months that have passed keep the transfer that was planned for them instead of being rewritten when the budget changes.
 - **Net pay you typed yourself (#291)** — net pay entered without a tax card for that date is kept as typed when a tax card is added later. Older records that the budget already recalculated now show the same amount in the salary list once the tax card is saved, and the preview uses the tax card in effect on the chosen date, like the saved result.
+- **Unexpected sign-outs (#292)** — when the reply to a session refresh gets lost (weak signal, a phone going to sleep), the app can try again for a day instead of being signed out. If a used refresh token does turn up again, only that device's session ends, not every device you're signed in on. Logging out also ends any leftover session of that device.
 
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
