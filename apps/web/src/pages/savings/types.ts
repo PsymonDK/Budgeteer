@@ -1,5 +1,6 @@
 import type { AccountInfo, Category, CustomSplitInput, Ownership, PaymentMethod } from '../../api/types'
 import type { Frequency } from '../../lib/constants'
+import { dueDayPayload } from '../../components/entries/DueDayField'
 
 /** GET /budget-years/:id/savings */
 export interface SavingsEntry {
@@ -45,3 +46,22 @@ export const emptyForm = (baseCurrency: string): EntryForm => ({
   label: '', amount: '', frequency: 'MONTHLY', dueDay: '', paymentMethod: 'AUTOMATIC', notes: '', currencyCode: baseCurrency,
   ownership: 'SHARED', ownedByUserId: null, categoryId: '', customSplits: [], accountId: null,
 })
+
+/**
+ * Request body for creating or updating a savings entry. Emptied fields are sent as null and the
+ * currency is always sent: the API leaves a field that is missing from an update unchanged.
+ */
+export function savingsPayload(form: EntryForm) {
+  return {
+    ...form,
+    amount: parseFloat(form.amount),
+    dueDay: dueDayPayload(form.dueDay, form.frequency),
+    notes: form.notes || null,
+    ownedByUserId: form.ownership === 'INDIVIDUAL' ? form.ownedByUserId : undefined,
+    categoryId: form.categoryId || null,
+    customSplits: form.ownership === 'CUSTOM'
+      ? form.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
+      : undefined,
+    accountId: form.accountId || null,
+  }
+}

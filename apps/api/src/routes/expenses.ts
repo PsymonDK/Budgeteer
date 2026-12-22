@@ -23,13 +23,14 @@ const ExpenseBaseSchema = z.object({
   amount: z.number().positive(),
   frequency: FrequencyEnum,
   categoryId: z.string(),
-  frequencyPeriod: z.string().optional(),
+  // null clears an optional field on update
+  frequencyPeriod: z.string().nullable().optional(),
   startMonth: z.number().int().min(1).max(12).nullable().optional(),
   endMonth: z.number().int().min(1).max(12).nullable().optional(),
   // Day of the month it's paid, for the dashboard's payments timeline; null clears it
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
   paymentMethod: PaymentMethodEnum,
-  notes: z.string().optional(),
+  notes: z.string().nullable().optional(),
   currencyCode: z.string().length(3).optional(),
   ownership: OwnershipEnum,
   ownedByUserId: z.string().nullable().optional(),

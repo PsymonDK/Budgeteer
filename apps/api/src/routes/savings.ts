@@ -29,11 +29,12 @@ const SavingsBaseSchema = z.object({
   // Day of the month it's paid, for the dashboard's payments timeline; null clears it
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
   paymentMethod: PaymentMethodEnum,
-  notes: z.string().optional(),
+  // null clears an optional field on update
+  notes: z.string().nullable().optional(),
   currencyCode: z.string().length(3).optional(),
   ownership: OwnershipEnum,
   ownedByUserId: z.string().nullable().optional(),
-  categoryId: z.string().optional(),
+  categoryId: z.string().nullable().optional(),
   customSplits: z.array(CustomSplitSchema).optional(),
   accountId: z.string().nullable().optional(),
 })

@@ -1,4 +1,5 @@
 import type { Frequency } from '../../lib/constants'
+import { dueDayPayload } from '../../components/entries/DueDayField'
 import type { Expense, ExpenseForm, SortKey } from './types'
 
 const FREQ_ORDER: Record<Frequency, number> = {
@@ -49,6 +50,27 @@ export function formFromExpense(expense: Expense, baseCurrency: string): Expense
     ownedByUserId: expense.ownedByUserId ?? null,
     customSplits: expense.customSplits?.map((s) => ({ userId: s.userId, pct: s.pct })) ?? [],
     accountId: expense.account?.id ?? null,
+  }
+}
+
+/**
+ * Request body for creating or updating an expense. Emptied fields are sent as null and the
+ * currency is always sent: the API leaves a field that is missing from an update unchanged.
+ */
+export function expensePayload(form: ExpenseForm) {
+  return {
+    ...form,
+    amount: parseFloat(form.amount),
+    frequencyPeriod: form.frequencyPeriod || null,
+    startMonth: form.startMonth ? parseInt(form.startMonth, 10) : null,
+    endMonth: form.endMonth ? parseInt(form.endMonth, 10) : null,
+    dueDay: dueDayPayload(form.dueDay, form.frequency),
+    notes: form.notes || null,
+    ownedByUserId: form.ownership === 'INDIVIDUAL' ? form.ownedByUserId : undefined,
+    customSplits: form.ownership === 'CUSTOM'
+      ? form.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
+      : undefined,
+    accountId: form.accountId || null,
   }
 }
 

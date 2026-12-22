@@ -6,7 +6,7 @@ vi.mock('../lib/budgetTransfer', () => ({ recalculateTransfer: vi.fn() }))
 
 import { BulkUpdateExpenseSchema, CreateExpenseSchema, UpdateExpenseSchema } from './expenses'
 import { BulkUpdateSavingsSchema, CreateSavingsSchema, UpdateSavingsSchema } from './savings'
-import { CreateJobSchema, UpdateJobSchema } from './jobs'
+import { CreateJobSchema, CreateTaxCardSchema, OverrideSchema, UpdateJobSchema } from './jobs'
 import { UpdateOccurrenceSchema } from './occurrences'
 import { UpdateHouseholdSchema } from './households'
 
@@ -54,6 +54,21 @@ describe('create schemas keep their defaults', () => {
     const base = { label: 'Rent', amount: 100, frequency: 'MONTHLY', categoryId: 'c1' }
     expect(CreateExpenseSchema.safeParse({ ...base, startMonth: 9, endMonth: 3 }).success).toBe(false)
     expect(UpdateExpenseSchema.safeParse({ startMonth: 9, endMonth: 3 }).success).toBe(false)
+  })
+})
+
+describe('null clears optional fields', () => {
+  it('expenses, savings and jobs', () => {
+    expect(UpdateExpenseSchema.parse({ notes: null, frequencyPeriod: null })).toEqual({ notes: null, frequencyPeriod: null })
+    expect(UpdateSavingsSchema.parse({ notes: null, categoryId: null })).toEqual({ notes: null, categoryId: null })
+    expect(UpdateJobSchema.parse({ employer: null, endDate: null })).toEqual({ employer: null, endDate: null })
+  })
+
+  it('tax cards and overrides', () => {
+    const card = { effectiveFrom: '2026-01-01', traekprocent: 38, personfradragMonthly: 4000 }
+    const cleared = { municipality: null, pensionEmployeePct: null, pensionEmployerPct: null, atpAmount: null }
+    expect(CreateTaxCardSchema.parse({ ...card, ...cleared })).toEqual({ ...card, ...cleared })
+    expect(OverrideSchema.parse({ year: 2026, month: 5, grossAmount: 10, netAmount: 5, note: null }).note).toBeNull()
   })
 })
 

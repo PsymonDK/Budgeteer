@@ -18,10 +18,11 @@ const CountrySchema = z.string().min(2).max(10).toUpperCase()
 
 const JobBaseSchema = z.object({
   name: z.string().min(1).max(200),
-  employer: z.string().max(200).optional(),
+  // null clears an optional field on update
+  employer: z.string().max(200).nullable().optional(),
   country: CountrySchema,
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 })
 
 // The default lives only on the create schema: Zod 4 applies defaults inside
@@ -79,13 +80,13 @@ const CreateSalarySchema = z
     validateDeductionNet(data.grossAmount, data.netAmount, data, ctx)
   })
 
-const OverrideSchema = z
+export const OverrideSchema = z
   .object({
     year: z.number().int().min(2000).max(2100),
     month: z.number().int().min(1).max(12),
     grossAmount: z.number().positive(),
     netAmount: z.number().positive(),
-    note: z.string().max(500).optional(),
+    note: z.string().max(500).nullable().optional(),
   })
   .extend(DeductionFieldsSchema.shape)
   .superRefine((data, ctx) => {
@@ -97,14 +98,14 @@ const BruttoItemSchema = z.object({
   monthlyAmount: z.number().nonnegative(),
 })
 
-const CreateTaxCardSchema = z.object({
+export const CreateTaxCardSchema = z.object({
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   traekprocent: z.number().min(0).max(100),
   personfradragMonthly: z.number().nonnegative(),
-  municipality: z.string().max(100).optional(),
-  pensionEmployeePct: z.number().min(0).max(100).optional(),
-  pensionEmployerPct: z.number().min(0).max(100).optional(),
-  atpAmount: z.number().nonnegative().optional(),
+  municipality: z.string().max(100).nullable().optional(),
+  pensionEmployeePct: z.number().min(0).max(100).nullable().optional(),
+  pensionEmployerPct: z.number().min(0).max(100).nullable().optional(),
+  atpAmount: z.number().nonnegative().nullable().optional(),
   bruttoItems: z.array(BruttoItemSchema).optional(),
 })
 
@@ -405,7 +406,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         ...(employer !== undefined && { employer }),
         ...(country !== undefined && { country }),
         ...(startDate !== undefined && { startDate: new Date(startDate) }),
-        ...(endDate !== undefined && { endDate: new Date(endDate) }),
+        ...(endDate !== undefined && { endDate: endDate ? new Date(endDate) : null }),
       },
     })
 

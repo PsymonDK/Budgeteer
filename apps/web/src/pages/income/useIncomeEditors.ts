@@ -36,8 +36,8 @@ export function useJobEditor(targetUserId: TargetUserId) {
   const createJobMutation = useMutation({
     mutationFn: (data: JobForm) =>
       api.post(`/users/${targetUserId}/jobs`, {
-        name: data.name, employer: data.employer || undefined, country: data.country,
-        startDate: data.startDate, endDate: data.endDate || undefined,
+        name: data.name, employer: data.employer || null, country: data.country,
+        startDate: data.startDate, endDate: data.endDate || null,
       }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: qk.jobsAll() }); setShowAddJob(false); setJobForm(emptyJob()); setJobFormError(''); toast.success('Job saved') },
     onError: (err) => { if (axios.isAxiosError(err)) setJobFormError((err.response?.data as { error?: string })?.error ?? 'Failed to save') },
@@ -46,8 +46,8 @@ export function useJobEditor(targetUserId: TargetUserId) {
   const updateJobMutation = useMutation({
     mutationFn: (data: JobForm) =>
       api.put(`/users/${targetUserId}/jobs/${editingJob!.id}`, {
-        name: data.name, employer: data.employer || undefined, country: data.country,
-        startDate: data.startDate, endDate: data.endDate || undefined,
+        name: data.name, employer: data.employer || null, country: data.country,
+        startDate: data.startDate, endDate: data.endDate || null,
       }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: qk.jobsAll() }); setEditingJob(null); setJobForm(emptyJob()); setJobFormError(''); toast.success('Job saved') },
     onError: (err) => { if (axios.isAxiosError(err)) setJobFormError((err.response?.data as { error?: string })?.error ?? 'Failed to save') },
@@ -220,7 +220,7 @@ export function useOverrideEditor(jobs: Job[], taxCards: Record<string, TaxCardS
       return api.post(`/jobs/${overrideJobId}/overrides`, {
         year: parseInt(form.year), month: parseInt(form.month),
         grossAmount: parseFloat(form.grossAmount), netAmount: net,
-        note: form.note || undefined,
+        note: form.note || null,
         ...deductionPayload,
       })
     },
@@ -316,7 +316,8 @@ export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId
         label: data.label, grossAmount: parseFloat(data.grossAmount), netAmount: parseFloat(data.netAmount),
         paymentDate: data.paymentDate, includeInBudget: data.includeInBudget,
         budgetMode: data.includeInBudget && data.budgetMode ? data.budgetMode : undefined,
-        currencyCode: data.currencyCode !== baseCurrency ? data.currencyCode : undefined,
+        // Always sent: leaving it out keeps the old currency
+        currencyCode: data.currencyCode || baseCurrency,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.allBonusesAll() })

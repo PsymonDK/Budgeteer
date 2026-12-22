@@ -25,15 +25,16 @@ export const emptyDeductionOverrides = (): DeductionOverrides => ({ amBidragAmou
 
 // ── Request payload builders ──────────────────────────────────────────────────
 
+/** Emptied fields are sent as null: the API leaves a field that is missing from an update unchanged. */
 export function buildTaxCardPayload(data: TaxCardForm) {
   return {
     effectiveFrom: data.effectiveFrom,
     traekprocent: parseFloat(data.traekprocent),
     personfradragMonthly: parseFloat(data.personfradragMonthly),
-    municipality: data.municipality || undefined,
-    pensionEmployeePct: data.pensionEmployeePct ? parseFloat(data.pensionEmployeePct) : undefined,
-    pensionEmployerPct: data.pensionEmployerPct ? parseFloat(data.pensionEmployerPct) : undefined,
-    atpAmount: data.atpAmount ? parseFloat(data.atpAmount) : undefined,
+    municipality: data.municipality || null,
+    pensionEmployeePct: data.pensionEmployeePct ? parseFloat(data.pensionEmployeePct) : null,
+    pensionEmployerPct: data.pensionEmployerPct ? parseFloat(data.pensionEmployerPct) : null,
+    atpAmount: data.atpAmount ? parseFloat(data.atpAmount) : null,
     bruttoItems: data.bruttoItems.filter((i) => i.label && i.monthlyAmount).map((i) => ({ label: i.label, monthlyAmount: parseFloat(i.monthlyAmount) })),
   }
 }
