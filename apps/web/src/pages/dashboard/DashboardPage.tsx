@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
-import { useHouseholdDetail, useReceiptSummary } from '../../api/queries'
+import { useUserMe, useHouseholdDetail, useReceiptSummary } from '../../api/queries'
 import { useAuth } from '../../contexts/AuthContext'
 import { PageLoader } from '../../components/LoadingSpinner'
 import { MonthItemsPanel } from '../../components/MonthItemsPanel'
@@ -31,6 +31,7 @@ import { CalendarPlus, TriangleAlert, X } from 'lucide-react'
 export function DashboardPage() {
   const { id: householdId } = useParams<{ id: string }>()
   const { user: me } = useAuth()
+  const { data: profile } = useUserMe()
   const fmt = useFmt()
   const baseCurrency = useBaseCurrency()
 
@@ -149,8 +150,10 @@ export function DashboardPage() {
 
   const warnings = summary?.warnings
   const activeWarnings: { key: string; message: string }[] = []
-  if (warnings?.expensesExceedIncome) activeWarnings.push({ key: 'expensesExceedIncome', message: 'Expenses exceed income — review your budget.' })
-  if (warnings?.noSavings) activeWarnings.push({ key: 'noSavings', message: 'No savings entries for this budget year.' })
+  // Profile → Budget warnings
+  const wants = profile?.preferences
+  if (warnings?.expensesExceedIncome && (wants?.notifyExpensesExceedIncome ?? true)) activeWarnings.push({ key: 'expensesExceedIncome', message: 'Expenses exceed income — review your budget.' })
+  if (warnings?.noSavings && (wants?.notifyNoSavings ?? true)) activeWarnings.push({ key: 'noSavings', message: 'No savings entries for this budget year.' })
   if (warnings?.unnamedSimulations) activeWarnings.push({ key: 'unnamedSimulations', message: 'You have unnamed budget simulations.' })
 
   const missingYear = summary?.missingBudgetYear ?? null

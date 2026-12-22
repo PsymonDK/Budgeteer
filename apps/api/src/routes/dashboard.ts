@@ -196,7 +196,6 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         warnings: {
           expensesExceedIncome: false,
           noSavings: false,
-          uncategorisedExpenses: false,
           unnamedSimulations: false,
         },
       })
@@ -329,7 +328,6 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     const warnings = {
       expensesExceedIncome: totalMonthlyExpenses > totalMonthlyIncome && totalMonthlyIncome > 0,
       noSavings: savingsEntries.length === 0,
-      uncategorisedExpenses: false,
       unnamedSimulations: unnamedSimulations > 0,
     }
 

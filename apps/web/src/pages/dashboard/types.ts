@@ -51,7 +51,6 @@ export interface MemberSplit {
 export interface Warnings {
   expensesExceedIncome: boolean
   noSavings: boolean
-  uncategorisedExpenses: boolean
   unnamedSimulations: boolean
 }
 

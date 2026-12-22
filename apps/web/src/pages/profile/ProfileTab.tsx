@@ -5,7 +5,7 @@ import axios from 'axios'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
-import { useCurrencies, useHouseholds, useUserMe } from '../../api/queries'
+import { useHouseholds, useUserMe } from '../../api/queries'
 import { useAuth } from '../../contexts/AuthContext'
 import Avatar from '../../components/Avatar'
 import { PageLoader } from '../../components/LoadingSpinner'
@@ -32,7 +32,6 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
 
   const { data: me, isLoading } = useUserMe()
 
-  const { data: currencies = [] } = useCurrencies()
 
   const { data: households = [] } = useHouseholds()
 
@@ -258,26 +257,6 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
           </div>
           <InstallAppSetting />
           <div>
-            <label htmlFor="profile-tab-preferred-currency" className="block text-xs font-medium text-gray-400 mb-1">Preferred currency</label>
-            <select id="profile-tab-preferred-currency"
-              value={prefs?.preferredCurrency ?? 'DKK'}
-              onChange={(e) => handlePrefChange('preferredCurrency', e.target.value)}
-              className={inputClass}
-            >
-              {/* Keep the saved preference selectable even if it has no synced rate (e.g. the base currency) */}
-              {!currencies.some((c) => c.code === (prefs?.preferredCurrency ?? 'DKK')) && (
-                <option value={prefs?.preferredCurrency ?? 'DKK'}>
-                  {prefs?.preferredCurrency ?? 'DKK'}
-                </option>
-              )}
-              {currencies.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
             <label htmlFor="profile-tab-default-household" className="block text-xs font-medium text-gray-400 mb-1">Default household</label>
             <select id="profile-tab-default-household"
               value={prefs?.defaultHouseholdId ?? ''}
@@ -297,12 +276,11 @@ export function ProfileTab(_props: { user: ReturnType<typeof useAuth>['user'] })
               { field: 'notifyOverAllocation', label: 'Over-allocation warning' },
               { field: 'notifyExpensesExceedIncome', label: 'Expenses exceed income' },
               { field: 'notifyNoSavings', label: 'No savings entries' },
-              { field: 'notifyUncategorised', label: 'Uncategorised expenses' },
             ].map(({ field, label }) => (
               <label key={field} className="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={prefs?.[field as keyof typeof prefs] as boolean ?? false}
+                  checked={prefs?.[field as keyof typeof prefs] as boolean ?? true}
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     handlePrefChange(field, e.target.checked)
                   }

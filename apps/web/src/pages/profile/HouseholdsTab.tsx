@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { TriangleAlert, House } from 'lucide-react'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
-import { useHouseholds } from '../../api/queries'
+import { useHouseholds, useUserMe } from '../../api/queries'
 import type { UserIncomeSummary } from '../../api/types'
 import { PageLoader } from '../../components/LoadingSpinner'
 import { cardClass } from './cardClass'
@@ -11,6 +11,7 @@ import { cardClass } from './cardClass'
 // ── Tab 2: Households ────────────────────────────────────────────────────────
 
 export function HouseholdsTab() {
+  const { data: me } = useUserMe()
   const { data: summary } = useQuery<UserIncomeSummary>({
     queryKey: qk.incomeSummaryMe(),
     queryFn: async () => (await api.get<UserIncomeSummary>('/users/me/income/summary')).data,
@@ -20,7 +21,7 @@ export function HouseholdsTab() {
 
   return (
     <div className="space-y-6">
-      {summary?.overAllocated && (
+      {summary?.overAllocated && (me?.preferences?.notifyOverAllocation ?? true) && (
         <div className="flex items-center gap-3 bg-red-950 border border-red-800 rounded-xl px-4 py-3 text-sm text-red-300">
           <TriangleAlert size={16} className="flex-shrink-0" />
           <span>
