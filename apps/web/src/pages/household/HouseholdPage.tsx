@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
@@ -18,7 +19,7 @@ export function HouseholdPage() {
   const { id } = useParams<{ id: string }>()
   const { user: me } = useAuth()
 
-  const { data: household, isLoading } = useHouseholdDetail(id)
+  const { data: household, isLoading, isLoadingError, error } = useHouseholdDetail(id)
 
   const isAdmin = household?.myRole === 'ADMIN' || me?.role === 'SYSTEM_ADMIN'
 
@@ -30,6 +31,11 @@ export function HouseholdPage() {
 
   if (isLoading) {
     return <PageLoader />
+  }
+
+  // Anything but "no such household" is a failed load, not a missing household
+  if (isLoadingError && !(axios.isAxiosError(error) && error.response && [403, 404].includes(error.response.status))) {
+    return <Page template="form">{null}</Page>
   }
 
   if (!household) {

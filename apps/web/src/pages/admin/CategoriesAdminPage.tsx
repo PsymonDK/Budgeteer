@@ -26,7 +26,7 @@ export function CategoriesAdminPage() {
   // Edit form state
   const [editName, setEditName] = useState('')
 
-  const { data: categories = [], isLoading } = useQuery<Category[]>({
+  const { data: categories = [], isLoading, isLoadingError } = useQuery<Category[]>({
     queryKey: qk.categoriesAdmin(),
     queryFn: async () => (await api.get<Category[]>('/categories')).data,
   })
@@ -122,7 +122,7 @@ export function CategoriesAdminPage() {
         </button>
       </div>
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <div className="text-gray-500 text-sm">Loading…</div>
       ) : tab === 'system' ? (
         <SystemCategoryTable

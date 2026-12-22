@@ -37,7 +37,7 @@ export function CategoriesPage() {
 
   const { data: household } = useHouseholdDetail(householdId)
 
-  const { data: categories = [], isLoading } = useCategories(householdId)
+  const { data: categories = [], isLoading, isLoadingError } = useCategories(householdId)
 
   const isHouseholdAdmin = household?.myRole === 'ADMIN' || me?.role === 'SYSTEM_ADMIN'
   const isSystemAdmin = me?.role === 'SYSTEM_ADMIN'
@@ -149,7 +149,7 @@ export function CategoriesPage() {
             )}
           </div>
 
-          {isLoading ? (
+          {isLoadingError ? null : isLoading ? (
             <PageLoader />
           ) : customExpenseCategories.length === 0 ? (
             <p className="text-gray-500 text-sm">No custom expense categories yet.</p>
@@ -220,7 +220,7 @@ export function CategoriesPage() {
             )}
           </div>
 
-          {isLoading ? (
+          {isLoadingError ? null : isLoading ? (
             <PageLoader />
           ) : customSavingsCategories.length === 0 ? (
             <p className="text-gray-500 text-sm">No custom savings categories yet.</p>

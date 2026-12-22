@@ -87,7 +87,7 @@ export function ReceiptTrainingAdminPage() {
   // Deleting training data changes how every receipt is read, so it asks first
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'term' | 'mapping'; id: string } | null>(null)
 
-  const { data, isLoading } = useQuery<ReceiptTrainingSnapshot>({
+  const { data, isLoading, isLoadingError } = useQuery<ReceiptTrainingSnapshot>({
     queryKey: qk.adminReceiptTraining(),
     queryFn: async () => (await api.get<ReceiptTrainingSnapshot>('/admin/receipt-training')).data,
   })
@@ -172,7 +172,7 @@ export function ReceiptTrainingAdminPage() {
         <TabButton active={tab === 'subcategories'} onClick={() => setTab('subcategories')}>Receipt subcategories ({snapshot.subcategories.length})</TabButton>
       </div>
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <div className="text-sm text-gray-500">Loading...</div>
       ) : tab === 'terms' ? (
         <>

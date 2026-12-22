@@ -16,7 +16,7 @@ export function HouseholdsTab() {
     queryFn: async () => (await api.get<UserIncomeSummary>('/users/me/income/summary')).data,
   })
 
-  const { data: households = [], isLoading } = useHouseholds()
+  const { data: households = [], isLoading, isLoadingError } = useHouseholds()
 
   return (
     <div className="space-y-6">
@@ -34,7 +34,7 @@ export function HouseholdsTab() {
         </div>
       )}
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : households.length === 0 ? (
         <div className={cardClass}>

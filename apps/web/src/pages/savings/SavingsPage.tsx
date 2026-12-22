@@ -55,7 +55,7 @@ export function SavingsPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: budgetYears = [], isLoading: yearsLoading } = useBudgetYears(householdId)
+  const { data: budgetYears = [], isLoading: yearsLoading, isLoadingError: yearsFailed } = useBudgetYears(householdId)
 
   const activeBudgetYear = (
     selectedYearId
@@ -65,7 +65,7 @@ export function SavingsPage() {
 
   const isReadOnly = activeBudgetYear?.status === 'RETIRED'
 
-  const { data: entries = [], isLoading: entriesLoading } = useQuery<SavingsEntry[]>({
+  const { data: entries = [], isLoading: entriesLoading, isLoadingError: entriesFailed } = useQuery<SavingsEntry[]>({
     queryKey: qk.savings(activeBudgetYear?.id),
     queryFn: async () =>
       (await api.get<SavingsEntry[]>(`/budget-years/${activeBudgetYear!.id}/savings`)).data,
@@ -278,7 +278,7 @@ export function SavingsPage() {
           setSelected={setFilterAccounts}
         />
 
-        {yearsLoading ? (
+        {yearsFailed || entriesFailed ? null : yearsLoading ? (
           <PageLoader />
         ) : !activeBudgetYear ? (
           <div className="text-center py-20 text-gray-500">

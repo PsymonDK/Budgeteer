@@ -58,7 +58,7 @@ export function HistoryPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: trends = [], isLoading } = useQuery<TrendRow[]>({
+  const { data: trends = [], isLoading, isLoadingError } = useQuery<TrendRow[]>({
     queryKey: qk.trends(householdId),
     queryFn: async () => (await api.get<TrendRow[]>(`/households/${householdId}/trends`)).data,
     enabled: !!householdId,
@@ -106,7 +106,7 @@ export function HistoryPage() {
     <Page template="analysis">
       <PageHeader title="Budget History" subtitle="Year-over-year view of all budget periods." />
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : trends.length === 0 ? (
         <div className="text-center py-20 text-gray-600">

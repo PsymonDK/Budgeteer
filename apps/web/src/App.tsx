@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider } from './contexts/AuthContext'
 import { HouseholdProvider } from './contexts/HouseholdContext'
+import { ErrorBoundary, RouteErrorBoundary } from './components/ErrorBoundary'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PageLoader } from './components/LoadingSpinner'
 import { LoginPage } from './pages/LoginPage'
@@ -46,9 +47,9 @@ const HistoryPage = lazyNamed(() => import('./pages/HistoryPage'), 'HistoryPage'
 const ChangePasswordPage = lazyNamed(() => import('./pages/ChangePasswordPage'), 'ChangePasswordPage')
 const ProfilePage = lazyNamed(() => import('./pages/profile/ProfilePage'), 'ProfilePage')
 
-/** Suspense boundary per route, inside the layout, so the header/sidebar stay put while a page chunk loads. */
+/** Suspense and error boundary per route, inside the layout, so the header/sidebar stay put while a page chunk loads. */
 function page(element: ReactNode) {
-  return <Suspense fallback={<PageLoader />}>{element}</Suspense>
+  return <RouteErrorBoundary><Suspense fallback={<PageLoader />}>{element}</Suspense></RouteErrorBoundary>
 }
 
 /** Toasts follow Profile → Appearance (System / light / dark). */
@@ -59,6 +60,7 @@ function ThemedToaster() {
 
 function App() {
   return (
+    <ErrorBoundary>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
@@ -67,7 +69,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             {/* Mark-as-paid links from reminder emails: no login, the token is the permission */}
-            <Route path="/r/:token" element={<Suspense fallback={null}><ReminderActionPage /></Suspense>} />
+            <Route path="/r/:token" element={page(<ReminderActionPage />)} />
             <Route
               path="/households/:id"
               element={
@@ -128,6 +130,7 @@ function App() {
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
+    </ErrorBoundary>
   )
 }
 

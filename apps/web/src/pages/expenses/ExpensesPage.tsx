@@ -67,7 +67,7 @@ export function ExpensesPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: budgetYears = [], isLoading: yearsLoading } = useBudgetYears(householdId)
+  const { data: budgetYears = [], isLoading: yearsLoading, isLoadingError: yearsFailed } = useBudgetYears(householdId)
 
   // Respect ?budgetYearId param; otherwise default to active year or most recent
   const [selectedYearId, setSelectedYearId] = useState<string | null>(requestedYearId)
@@ -78,7 +78,7 @@ export function ExpensesPage() {
   ) ?? null
   const isReadOnly = activeBudgetYear?.status === 'RETIRED'
 
-  const { data: expenses = [], isLoading: expensesLoading } = useQuery<Expense[]>({
+  const { data: expenses = [], isLoading: expensesLoading, isLoadingError: expensesFailed } = useQuery<Expense[]>({
     queryKey: qk.expenses(activeBudgetYear?.id),
     queryFn: async () =>
       (await api.get<Expense[]>(`/budget-years/${activeBudgetYear!.id}/expenses`)).data,
@@ -291,7 +291,7 @@ export function ExpensesPage() {
           isReadOnly={isReadOnly}
         />
 
-        {yearsLoading ? (
+        {yearsFailed ? null : yearsLoading ? (
           <PageLoader />
         ) : !activeBudgetYear ? (
           /* No budget year yet */
@@ -358,7 +358,7 @@ export function ExpensesPage() {
             )}
 
             {/* Table / Calendar */}
-            {expensesLoading ? (
+            {expensesFailed ? null : expensesLoading ? (
               <PageLoader />
             ) : filtered.length === 0 ? (
               expenses.length === 0 ? (

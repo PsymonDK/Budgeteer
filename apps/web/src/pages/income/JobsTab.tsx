@@ -8,6 +8,7 @@ import type { AllocationEditor, JobEditor, SalaryEditor, TaxCardEditor } from '.
 interface JobsTabProps {
   jobs: Job[]
   isLoading: boolean
+  isFailed: boolean
   households: Household[]
   taxCards: Record<string, TaxCardSettings[]>
   fmt: (v: number | string) => string
@@ -17,7 +18,7 @@ interface JobsTabProps {
   allocations: AllocationEditor
 }
 
-export function JobsTab({ jobs, isLoading, households, taxCards, fmt, jobEditor, salaryEditor, taxCardEditor, allocations }: JobsTabProps) {
+export function JobsTab({ jobs, isLoading, isFailed, households, taxCards, fmt, jobEditor, salaryEditor, taxCardEditor, allocations }: JobsTabProps) {
   return (
     <div>
       <div className="flex items-center justify-between mb-5">
@@ -28,7 +29,7 @@ export function JobsTab({ jobs, isLoading, households, taxCards, fmt, jobEditor,
         </button>
       </div>
 
-      {isLoading ? (
+      {isFailed ? null : isLoading ? (
         <PageLoader />
       ) : jobs.length === 0 ? (
         <div className="text-center py-16 text-gray-500">

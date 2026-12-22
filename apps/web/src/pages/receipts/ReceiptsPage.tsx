@@ -21,7 +21,7 @@ export function ReceiptsPage() {
   const [mappingModalOpen, setMappingModalOpen] = useState(false)
   const [mappingTab, setMappingTab] = useState<MappingTab>('export')
 
-  const { data: receipts = [], isLoading: receiptsLoading } = useReceipts(householdId)
+  const { data: receipts = [], isLoading: receiptsLoading, isLoadingError: receiptsFailed } = useReceipts(householdId)
   const { data: selectedReceipt, isLoading: receiptLoading, isError: receiptError } = useReceipt(householdId, selectedReceiptId)
 
   useEffect(() => {
@@ -77,6 +77,7 @@ export function ReceiptsPage() {
           <ReceiptHistoryList
             receipts={receipts}
             isLoading={receiptsLoading}
+            isFailed={receiptsFailed}
             isOpen={isHistoryOpen}
             onToggle={() => setIsHistoryOpen((open) => !open)}
             selectedId={selectedReceiptId}

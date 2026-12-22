@@ -35,12 +35,12 @@ export function UserDashboardPage() {
   const periodLabel = period === 'annual' ? '/ year' : '/ month'
   function pfmt(v: number | string) { return fmt(parseFloat(String(v)) * scale) }
 
-  const { data: dashboard, isLoading: dashLoading } = useQuery<PersonalDashboard>({
+  const { data: dashboard, isLoading: dashLoading, isLoadingError: dashFailed } = useQuery<PersonalDashboard>({
     queryKey: qk.meDashboard(),
     queryFn: async () => (await api.get<PersonalDashboard>('/users/me/dashboard')).data,
   })
 
-  const { data: summary, isLoading: summaryLoading } = useQuery<UserSummary>({
+  const { data: summary, isLoading: summaryLoading, isLoadingError: summaryFailed } = useQuery<UserSummary>({
     queryKey: qk.meSummary(),
     queryFn: async () => (await api.get<UserSummary>('/me/summary')).data,
   })
@@ -115,7 +115,7 @@ export function UserDashboardPage() {
           </div>
         </div>
 
-        {isLoading ? (
+        {dashFailed || summaryFailed ? null : isLoading ? (
           <PageLoader />
         ) : (
           <>

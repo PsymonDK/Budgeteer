@@ -76,7 +76,7 @@ export function AdminUsersPage() {
   const [editForm, setEditForm] = useState<EditFormData>({ name: '', email: '', isActive: true, isProxy: false, role: 'USER' })
   const [resetPassword, setResetPassword] = useState('')
 
-  const { data: users = [], isLoading } = useQuery<User[]>({
+  const { data: users = [], isLoading, isLoadingError } = useQuery<User[]>({
     queryKey: qk.users(),
     queryFn: async () => {
       const res = await api.get<User[]>('/users')
@@ -221,7 +221,7 @@ export function AdminUsersPage() {
           )}
         />
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <PageLoader />
         ) : (
           <DataTable rows={users} columns={columns} onRowClick={openEdit} />

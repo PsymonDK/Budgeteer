@@ -20,7 +20,7 @@ function emptyAccountForm(): AccountForm {
 export function AccountsTab() {
   const queryClient = useQueryClient()
 
-  const { data: accounts = [], isLoading } = useQuery<Account[]>({
+  const { data: accounts = [], isLoading, isLoadingError } = useQuery<Account[]>({
     queryKey: qk.accountsPersonal(),
     queryFn: async () => (await api.get<Account[]>('/users/me/accounts')).data,
   })
@@ -126,7 +126,7 @@ export function AccountsTab() {
           </button>
         </div>
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <PageLoader />
         ) : accounts.length === 0 ? (
           <p className="text-sm text-gray-500">No accounts yet. Add one to start tagging expenses and savings.</p>

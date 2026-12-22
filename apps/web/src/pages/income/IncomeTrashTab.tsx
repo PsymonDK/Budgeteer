@@ -5,10 +5,12 @@ const KIND_LABELS = { salary: 'Salary record', override: 'Monthly override', bon
 
 /** Deleted salary records, overrides, bonuses and tax cards for this user, restorable. */
 export function IncomeTrashTab({ targetUserId, fmt }: { targetUserId: string | undefined; fmt: (v: number | string, suffix?: string) => string }) {
-  const { data: items = [], isLoading } = useIncomeTrash(targetUserId)
+  const { data: items = [], isLoading, isLoadingError } = useIncomeTrash(targetUserId)
   const restore = useRestoreFromTrash()
 
   if (isLoading) return <p className="text-gray-500 text-sm">Loading…</p>
+
+  if (isLoadingError) return null
 
   if (items.length === 0) {
     return (

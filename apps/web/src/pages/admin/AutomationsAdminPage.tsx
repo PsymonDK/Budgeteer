@@ -71,7 +71,7 @@ export function AutomationsAdminPage() {
   const [runsModal, setRunsModal] = useState<{ automation: Automation; runs: AutomationRun[] } | null>(null)
   const [runsLoading, setRunsLoading] = useState(false)
 
-  const { data: automations = [], isLoading } = useQuery<Automation[]>({
+  const { data: automations = [], isLoading, isLoadingError } = useQuery<Automation[]>({
     queryKey: qk.adminAutomations(),
     queryFn: async () => (await api.get<Automation[]>('/admin/automations')).data,
   })
@@ -144,7 +144,7 @@ export function AutomationsAdminPage() {
         </button>
       </div>
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <p className="text-gray-500">Loading…</p>
       ) : automations.length === 0 ? (
         <p className="text-gray-600 text-sm">No automations registered.</p>

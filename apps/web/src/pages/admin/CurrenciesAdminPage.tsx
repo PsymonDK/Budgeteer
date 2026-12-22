@@ -38,7 +38,7 @@ export function CurrenciesAdminPage() {
   const [editName, setEditName] = useState('')
   const [editRate, setEditRate] = useState('')
 
-  const { data: currencies = [], isLoading } = useQuery<AdminCurrency[]>({
+  const { data: currencies = [], isLoading, isLoadingError } = useQuery<AdminCurrency[]>({
     queryKey: qk.adminCurrencies(),
     queryFn: async () => (await api.get<AdminCurrency[]>('/admin/currencies')).data,
   })
@@ -178,7 +178,7 @@ export function CurrenciesAdminPage() {
         )}
       />
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <div className="text-gray-500 text-sm">Loading…</div>
       ) : currencies.length === 0 ? (
         <div className="text-center py-20 text-gray-500">No currencies yet — add one to get started.</div>

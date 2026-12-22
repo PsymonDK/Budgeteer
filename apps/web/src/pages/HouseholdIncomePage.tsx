@@ -43,7 +43,7 @@ export function HouseholdIncomePage() {
   const { user: me } = useAuth()
   const fmt = useFmt()
 
-  const { data: summary, isLoading } = useQuery<IncomeSummary>({
+  const { data: summary, isLoading, isLoadingError } = useQuery<IncomeSummary>({
     queryKey: qk.incomeSummary(householdId),
     queryFn: async () => (await api.get<IncomeSummary>(`/households/${householdId}/income-summary`)).data,
     enabled: !!householdId,
@@ -66,7 +66,7 @@ export function HouseholdIncomePage() {
         subtitle="Income allocated to this household, used to calculate each member's share of expenses."
       />
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : !summary?.budgetYear ? (
         <div className="text-center py-20 text-gray-500">

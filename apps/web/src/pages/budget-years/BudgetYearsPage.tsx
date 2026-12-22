@@ -58,7 +58,7 @@ export function BudgetYearsPage() {
 
   const { data: household } = useHouseholdDetail(householdId)
 
-  const { data: years = [], isLoading } = useBudgetYears(householdId)
+  const { data: years = [], isLoading, isLoadingError } = useBudgetYears(householdId)
 
   const isAdmin = household?.myRole === 'ADMIN' || me?.role === 'SYSTEM_ADMIN'
   const currentYear = new Date().getFullYear()
@@ -245,7 +245,7 @@ export function BudgetYearsPage() {
           }
         />
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <PageLoader />
         ) : (
           <>

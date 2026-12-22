@@ -18,7 +18,7 @@ export function HouseholdsAdminPage() {
   const [confirmDelete, setConfirmDelete] = useState<Household | null>(null)
   const [deleteError, setDeleteError] = useState('')
 
-  const { data: households = [], isLoading } = useQuery<Household[]>({
+  const { data: households = [], isLoading, isLoadingError } = useQuery<Household[]>({
     queryKey: qk.householdsAdmin(),
     queryFn: async () => (await api.get<Household[]>('/households?all=true')).data,
   })
@@ -70,7 +70,7 @@ export function HouseholdsAdminPage() {
       <Page template="list">
         <PageHeader title="All Households" action={<span className="text-sm text-gray-500">{households.length} total</span>} />
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <div className="text-gray-500 text-sm">Loading…</div>
         ) : households.length === 0 ? (
           <EmptyState title="No households yet" />

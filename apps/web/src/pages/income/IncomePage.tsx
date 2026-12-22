@@ -31,7 +31,7 @@ export function IncomePage() {
 
   const {
     isProxy, targetUserId, proxyUserName, baseCurrency, currencies,
-    jobs, isLoading, households, allJobsOverrides, allJobsBonuses, taxCards,
+    jobs, isLoading, jobsFailed, households, allJobsOverrides, allJobsBonuses, taxCards,
   } = useIncomeData(activeTab)
 
   const jobEditor = useJobEditor(targetUserId)
@@ -85,6 +85,7 @@ export function IncomePage() {
             <JobsTab
               jobs={jobs}
               isLoading={isLoading}
+              isFailed={jobsFailed}
               households={households}
               taxCards={taxCards}
               fmt={fmt}

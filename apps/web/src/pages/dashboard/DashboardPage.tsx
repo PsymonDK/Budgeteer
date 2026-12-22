@@ -60,7 +60,7 @@ export function DashboardPage() {
     enabled: !!householdId,
   })
 
-  const { data: summary, isLoading } = useQuery<DashboardSummary>({
+  const { data: summary, isLoading, isLoadingError } = useQuery<DashboardSummary>({
     queryKey: qk.dashboard(householdId),
     queryFn: async () => (await api.get<DashboardSummary>(`/households/${householdId}/summary`)).data,
     enabled: !!householdId,
@@ -223,7 +223,7 @@ export function DashboardPage() {
         </div>
       )}
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : !summary?.budgetYear ? (
         <>
