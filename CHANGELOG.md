@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Failed loads no longer look like an empty budget (#289)** — when part of a page can't be loaded, the page says so and offers Try again, instead of showing messages such as 'No expenses yet'. A page that crashes, or can't be downloaded after an update, shows a message with a Reload button instead of a blank screen.
 - **Phone layouts, charts and Compare (#294)** — History shows the surplus on phones, budget year actions sit under each year instead of off-screen, and income flow labels no longer overlap. Compare shows a minus for decreases and lists every expense when several share a name and category. The expense calendar names the currency once and marks yearly expenses without a month. Chart axes show half thousands and charts draw at once.
 - **Accessibility (#295)** — form labels are connected to their fields, so clicking a label works and screen readers name the field. Secondary text and the Retire, Promote and Delete actions are easier to read in both themes, and checkboxes and small buttons are easier to hit, larger still on touch screens.
+- **Time zone (#287)** — the standard Docker setup ran in UTC, so days, months and budget years changed one or two hours late. It now uses Danish time; set `TZ` for another zone.
+- **Payslip upload (#299)** — payslip files up to 10 MB can be read; larger than about 750 kB failed before.
+- **Exchange rates (#298)** — a rate set by an administrator updates the budgets that use it at once, and the daily update no longer removes rates for currencies it doesn't know. The hint about which way round to enter a rate was wrong, and currencies without a rate can't be picked any more.
+- **Profile settings (#300)** — the budget warning switches now hide those warnings. The preferred currency and uncategorised expenses settings are gone, as they never did anything.
+- **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
+
 
 ### Security
 - **Updated packages (#296)** — security updates for the packages Budgeteer uses, from 37 known problems to 6. The rest are in Prisma's command-line tool and in the file server's own dependencies, and wait for new versions of those.

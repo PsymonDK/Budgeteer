@@ -81,7 +81,7 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Migration history** — `prisma/migrations/` starts from a single `20260928000000_baseline` migration generated from the full schema (earlier incremental migrations could not build a fresh database). CI applies all migrations to an empty Postgres and fails if they drift from `schema.prisma`. An existing database that was kept in sync with `push` can switch to `migrate` by marking the baseline as applied once: `npx prisma migrate resolve --applied 20260928000000_baseline`.
 - **Client IP / proxies** — Fastify trusts `X-Forwarded-For` from `TRUST_PROXY` (default `loopback,uniquelocal`: loopback and private networks, i.e. the nginx container and any LAN reverse proxy in front of it). nginx forwards `X-Forwarded-For`/`X-Real-IP`, so rate limits apply per real client instead of to the whole instance. Clients on private networks can set the header themselves; set `TRUST_PROXY` to the proxy's exact address (or `false`) to rule that out.
 - **Image builds behind TLS-intercepting proxies** — both Dockerfiles accept an optional BuildKit secret `extra_ca` (a PEM root CA) used only during `npm ci`, `apk add` and Prisma engine downloads; it is never written to an image layer. Certificate verification is never disabled. The API image fetches Prisma's schema engine at build time, so container start needs no network access.
-- **API error responses** — a global Fastify error handler (`apps/api/src/lib/errors.ts`) maps Prisma not-found/unique/foreign-key errors to 404/409, keeps 4xx framework errors (validation, rate limit, body parsing), and returns a generic `{ error, code: "INTERNAL_ERROR" }` for anything else so internals never reach the client.
+- **API error responses** — a global Fastify error handler (`apps/api/src/lib/errors.ts`) maps Prisma not-found/unique/foreign-key errors to 404/409, keeps 4xx framework errors (validation, rate limit, body parsing), and returns a generic `{ error, code: "INTERNAL_ERROR" }` for anything else so internals never reach the client. A `preSerialization` hook (`withErrorCode`) adds a `code` that fits the status to error replies whose route names none.
 
 ---
 
@@ -120,6 +120,7 @@ budgeteer/
 
 **user_preferences** — per-user settings (1:1 with user)
 - userId, defaultHouseholdId, preferredCurrency, notifyOverAllocation, notifyExpensesExceedIncome, notifyNoSavings, notifyUncategorised, showDashboardSparklines
+- The first three `notify…` switches hide the matching warning for that user; `preferredCurrency` and `notifyUncategorised` are stored but no longer offered (amounts are always in the base currency, and every expense has a category)
 - Payment reminders: reminderInApp, reminderEmail, reminderEmailAddress (nullable; null = login email), reminderWebhook, reminderWebhookUrl (nullable), reminderWebhookFormat (`NTFY` | `JSON`), reminderWebhookSecretEncrypted (nullable), reminderLeadDays (nullable; null = household default), reminderDigestTime (HH:MM, default 08:00)
 
 **households** — shared budget spaces
@@ -252,6 +253,7 @@ budgeteer/
 
 **currency_rates** — time-series exchange rates fetched from Danmarks Nationalbank
 - currencyCode, rate (relative to BASE_CURRENCY), baseCurrency, fetchedDate
+- A rate set by an admin (`setManualRate`) re-prices unlocked entries at once, like the daily sync. The sync replaces today's rows only for currencies in the feed, so rates for other currencies stay
 - New rows appended daily; queries use `DISTINCT ON` to get the latest rate per currency
 - Past expense/savings rates are locked at `rateDate` using the stored rate on or before the payment period (`frequencyPeriod`); unlocked ones are re-priced at the latest rate on each daily sync, using the same `calcMonthlyInBase` as save-time (partial-year average included). RETIRED years are never rewritten
 - A locked rate is kept on edit only while the currency is unchanged; switching currency unlocks and uses the latest rate

@@ -186,19 +186,18 @@ export async function savingsRoutes(fastify: FastifyInstance) {
     }
 
     if (accountId) {
-      const accountError = await validateAccountAccess(accountId, budgetYear.householdId, userId)
+      const accountError = await validateAccountAccess(accountId, budgetYear.householdId, userId, existing.accountId)
       if (accountError) return reply.status(400).send({ error: accountError })
     }
 
     const newOwnership = ownership ?? existing.ownership
     const newOwnedByUserId = ownedByUserId !== undefined ? ownedByUserId : existing.ownedByUserId
 
-    const ownershipError = await validateOwnership(
-      newOwnership,
-      newOwnedByUserId,
-      customSplits,
-      budgetYear.householdId,
-    )
+    // Only when the request changes it: a new name mustn't fail because the owner has left
+    const changesOwnership = ownership !== undefined || ownedByUserId !== undefined || customSplits !== undefined
+    const ownershipError = changesOwnership
+      ? await validateOwnership(newOwnership, newOwnedByUserId, customSplits, budgetYear.householdId)
+      : null
     if (ownershipError) return reply.status(400).send({ error: ownershipError })
 
     const newCurrency = data.currencyCode ? data.currencyCode.toUpperCase()

@@ -41,7 +41,7 @@ import { runBudgetYearLifecycle } from './lib/budgetYearLifecycle'
 import { purgeRefreshTokens } from './lib/sessions'
 import { runTransferAutoPay } from './lib/transferAutoPay'
 import { prisma } from './lib/prisma'
-import { toErrorResponse } from './lib/errors'
+import { toErrorResponse, withErrorCode } from './lib/errors'
 
 // The product version lives in the repo-root package.json (copied into the image)
 const VERSION = readProductVersion()
@@ -66,6 +66,8 @@ app.setErrorHandler((error, request, reply) => {
   if (statusCode >= 500) request.log.error({ err: error }, 'Unhandled error')
   return reply.status(statusCode).send(body)
 })
+
+app.addHook('preSerialization', async (_request, reply, payload) => withErrorCode(reply.statusCode, payload))
 
 const rateLimitEnabled = process.env.API_RATE_LIMIT_ENABLED !== 'false'
 const DEFAULT_RATE_LIMIT_MAX = 1000

@@ -21,6 +21,18 @@ const PRISMA_KNOWN_ERRORS: Record<string, ErrorResponse> = {
   P2025: { statusCode: 404, body: { error: 'Not found', code: 'NOT_FOUND' } },
 }
 
+const DEFAULT_CODES: Record<number, string> = {
+  400: 'BAD_REQUEST', 401: 'UNAUTHORIZED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT', 410: 'GONE', 413: 'PAYLOAD_TOO_LARGE', 429: 'TOO_MANY_REQUESTS',
+}
+
+/** Completes `{ error }` replies to `{ error, code }` for routes that don't name a specific code. */
+export function withErrorCode(statusCode: number, payload: unknown): unknown {
+  if (statusCode < 400 || payload === null || typeof payload !== 'object') return payload
+  const body = payload as { error?: unknown; code?: unknown }
+  if (typeof body.error !== 'string' || body.code !== undefined) return payload
+  return { ...body, code: DEFAULT_CODES[statusCode] ?? (statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST') }
+}
+
 export function toErrorResponse(err: unknown): ErrorResponse {
   const e = (err ?? {}) as ErrorLike
 

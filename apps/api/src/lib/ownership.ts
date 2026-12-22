@@ -55,8 +55,13 @@ export async function findUsableCategory(
   })
 }
 
-/** Null when the account can be used in the household by this user, else an error message. */
-export async function validateAccountAccess(accountId: string, householdId: string, userId: string): Promise<string | null> {
+/**
+ * Null when the account can be used in the household by this user, else an error message.
+ * `keepAccountId` allows an entry to keep the account it has, such as another member's own or
+ * one that has been closed since (editing other fields shouldn't fail).
+ */
+export async function validateAccountAccess(accountId: string, householdId: string, userId: string, keepAccountId?: string | null): Promise<string | null> {
+  if (accountId === keepAccountId) return null
   const account = await prisma.account.findUnique({ where: { id: accountId } })
   if (!account || !account.isActive) return 'Account not found'
   if (account.householdId === householdId || account.ownedByUserId === userId) return null
