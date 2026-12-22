@@ -91,7 +91,7 @@ All configuration is via environment variables in `.env`. Required variables wil
 | `BASE_CURRENCY` | No | `DKK` | Base currency for all calculations and display. Must be a currency Danmarks Nationalbank publishes rates for |
 | `SEED_DEMO_DATA` | No | `false` | Set to `true` to populate demo households on first boot |
 | `API_RATE_LIMIT_ENABLED` | No | `true` | Enables global API rate limiting. Local dev compose defaults this to `false` to avoid locking out the web UI during testing |
-| `API_RATE_LIMIT_MAX` | No | `200` | Maximum requests per rate-limit window when rate limiting is enabled |
+| `API_RATE_LIMIT_MAX` | No | `1000` | Maximum requests per rate-limit window for each signed-in user, or per address when signed out |
 | `API_RATE_LIMIT_WINDOW` | No | `15 minutes` | Rate-limit window when rate limiting is enabled |
 | `TRUST_PROXY` | No | `loopback,uniquelocal` | Proxies whose `X-Forwarded-For` the API trusts for the client IP (rate limiting). Default trusts loopback and private networks (the bundled nginx and LAN reverse proxies). Set to a specific address or `false` to tighten |
 | `SCHEMA_SYNC_MODE` | No | `push` | Container startup schema sync mode: `push`, `migrate`, `skip`, or explicit `force-push` for Prisma `--accept-data-loss` |

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
 - **Danish tax estimate without the extra top tax (#291)** — the estimate added 15% above 49,075 DKK a month (the 2024 rule) on top of the tax card's percentage, which already includes top tax, so net pay was too low for high salaries. Net pay already stored is only updated when you save the job's tax card again; compare the result with a payslip.
+- **API request limit (#293)** — the default is now 1,000 requests per 15 minutes for each signed-in user, instead of 200 for everyone behind one address, and pages reuse data for half a minute instead of loading it again on every visit. If you set `API_RATE_LIMIT_MAX=200` yourself, raise it.
 
 
 ### Fixed

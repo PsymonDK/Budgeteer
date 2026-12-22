@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider } from './contexts/AuthContext'
 import { HouseholdProvider } from './contexts/HouseholdContext'
@@ -13,6 +13,7 @@ import { HouseholdLayout } from './layouts/HouseholdLayout'
 import { GlobalLayout } from './layouts/GlobalLayout'
 import { AdminLayout } from './layouts/AdminLayout'
 import { useThemePreference } from './lib/theme'
+import { queryClient } from './lib/queryClient'
 
 // Route pages load on demand (one chunk each) so the initial bundle only holds
 // the shell: layouts, auth, login and the error pages.
@@ -49,8 +50,6 @@ const ProfilePage = lazyNamed(() => import('./pages/profile/ProfilePage'), 'Prof
 function page(element: ReactNode) {
   return <Suspense fallback={<PageLoader />}>{element}</Suspense>
 }
-
-const queryClient = new QueryClient()
 
 /** Toasts follow Profile → Appearance (System / light / dark). */
 function ThemedToaster() {
