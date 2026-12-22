@@ -112,14 +112,17 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const currentMonth = now.getMonth() + 1
     const currentYear = now.getFullYear()
 
-    // Find the next pending transfer so the breakdown always reflects what's due next,
-    // not necessarily the current calendar month (which may already be paid).
-    const nextPending = await prisma.budgetTransfer.findFirst({
+    // The transfer the dashboard shows: for a standing order this month's, otherwise the next
+    // unpaid one, which isn't necessarily this month's.
+    const thisMonths = budgetYear.household.transferPaymentMethod === 'AUTOMATIC'
+      ? await prisma.budgetTransfer.findFirst({ where: { budgetYearId: id, year: currentYear, month: currentMonth } })
+      : null
+    const shown = thisMonths ?? await prisma.budgetTransfer.findFirst({
       where: { budgetYearId: id, status: 'PENDING' },
       orderBy: [{ year: 'asc' }, { month: 'asc' }],
     })
-    const targetMonth = nextPending?.month ?? currentMonth
-    const targetYear = nextPending?.year ?? currentYear
+    const targetMonth = shown?.month ?? currentMonth
+    const targetYear = shown?.year ?? currentYear
 
     const [expenses, savings, members] = await Promise.all([
       prisma.expense.findMany({
@@ -198,11 +201,11 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const taggedSavings = savings.map((s) => ({ ...s, _kind: 'savings' as const }))
     const allItems = [...taggedExpenses, ...taggedSavings]
 
-    // A transfer from a month that has passed keeps its planned amount, while the items below
+    // A transfer that is paid or from a past month keeps its planned amount, while the items below
     // may have changed since: split that amount in the proportions of the current items.
     const itemsTotal = allItems.reduce((sum, item) => sum + itemAmount(item), 0)
-    const isPastTransfer = nextPending !== null && nextPending.month < effectiveCurrentMonth(nextPending.year, now)
-    const scale = isPastTransfer && itemsTotal > 0 ? parseFloat(nextPending.calculatedAmount.toString()) / itemsTotal : 1
+    const isSettled = shown !== null && (shown.status !== 'PENDING' || shown.month < effectiveCurrentMonth(shown.year, now))
+    const scale = isSettled && itemsTotal > 0 ? parseFloat(shown.calculatedAmount.toString()) / itemsTotal : 1
 
     for (const item of allItems) {
       const me = itemAmount(item) * scale

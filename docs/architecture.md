@@ -233,7 +233,7 @@ budgeteer/
 - calculatedAt, paidAt (nullable), automationRunId (nullable)
 - One record per budget year per month; recalculated (awaited) when income, expenses, savings or FX rates change
 - The amount covers expenses and savings in every budget model, so the members' shares (`/transfers/breakdown`, `memberSplits`) add up to it. AVERAGE: the sum of `monthlyEquivalent`. FORWARD_LOOKING: the remaining expense need spread over the remaining months, plus monthly savings
-- Months that have passed keep their planned amount in every model (`planTransfers`); the breakdown of an unpaid past transfer splits that amount in the proportions of the current items
+- Months that have passed keep their planned amount in every model (`planTransfers`); the breakdown covers the transfer the dashboard shows (this month's when AUTOMATIC, else the next unpaid one), and a paid or past one splits its planned amount in the proportions of the current items
 - PAY_NO_PAY: a month's amount is everything due that month (scheduled + carried) across PENDING and PAID occurrences, so paying items doesn't shrink it; entries with nothing due that month count as zero in the shares (`loadMonthObligations`)
 - AUTOMATIC transfers (a standing order) are marked PAID at `calculatedAmount` once their due day comes (`runTransferAutoPay`, planned by `planTransferAutoPay`): daily, at startup, and when a household switches to automatic or changes the due day, catching up on earlier PENDING months. MANUAL transfers are listed on the to-pay list (this month's, plus unpaid earlier months) and ticked off with mark-paid / mark-pending
 

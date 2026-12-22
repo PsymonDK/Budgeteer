@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Exchange rates (#298)** — a rate set by an administrator updates the budgets that use it at once, and the daily update no longer removes rates for currencies it doesn't know. The hint about which way round to enter a rate was wrong, and currencies without a rate can't be picked any more.
 - **Profile settings (#300)** — the budget warning switches now hide those warnings. The preferred currency and uncategorised expenses settings are gone, as they never did anything.
 - **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
+- **Share of the transfer (#290)** — with an automatic transfer, the dashboard could show this month's transfer next to your share of another month's. Both are now for the same month.
 
 
 ### Security
