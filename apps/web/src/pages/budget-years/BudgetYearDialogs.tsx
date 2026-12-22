@@ -63,7 +63,7 @@ interface NewSimulationModalProps extends FormDialogBase {
 export function NewSimulationModal({ regularYears, sourceId, setSourceId, name, setName, error, pending, onSubmit, onClose }: NewSimulationModalProps) {
   return (
     <Modal title="New simulation" onClose={onClose}>
-      <p className="text-gray-400 text-sm mb-4">Copies expenses and savings from an existing year into a new simulation.</p>
+      <p className="text-gray-400 text-sm mb-4">Copies expenses, savings and income allocations from an existing year into a new simulation.</p>
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-medium text-gray-400 mb-1">Copy from</label>
@@ -130,7 +130,7 @@ export function CopyYearModal({ source: copySource, mode: copyMode, setMode: set
       title={`Copy ${copySource.year}${copySource.simulationName ? ` — ${copySource.simulationName}` : ''}`}
       onClose={onClose}
     >
-      <p className="text-gray-400 text-sm mb-4">Copies all expenses and savings entries. Income allocations are not copied.</p>
+      <p className="text-gray-400 text-sm mb-4">Copies all expenses, savings entries and income allocations.</p>
       <form onSubmit={onSubmit} className="space-y-4">
         {/* Mode toggle */}
         <div className="flex rounded-lg overflow-hidden border border-gray-700 text-sm font-medium">
