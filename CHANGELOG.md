@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
 - **Share of the transfer (#290)** — with an automatic transfer, the dashboard could show this month's transfer next to your share of another month's. Both are now for the same month.
 - **Copied budget years keep their income allocations (#285)** — copying a year or creating a simulation left out the income allocations, so the copy showed no income and split shared costs evenly, also once it became the active year on 1 January. The allocations of the household's current members are now copied too. Years that were already copied are not changed.
+- **Currency in the bonus list (#305)** — a bonus in another currency is shown with that currency instead of the base currency. Only the label was wrong; budgets already converted the amount.
 - **Planned salaries no longer show as current (#283)** — adding a salary record with a future date made the job card on the income page show it as today's salary. The card now shows the salary that applies this month and the next planned one below it, and future records and jobs are marked "Upcoming". `GET /users/:id/jobs` returns the planned one as `upcomingSalary`.
 
 ### Security
