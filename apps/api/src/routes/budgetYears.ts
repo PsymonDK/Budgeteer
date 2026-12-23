@@ -35,6 +35,8 @@ type SourceBudgetYear = Prisma.BudgetYearGetPayload<{
   include: { expenses: { include: { customSplits: true } }; savingsEntries: { include: { customSplits: true } } }
 }>
 
+type SourceAllocation = { jobId: string; allocationPct: Prisma.Decimal; job: { userId: string } }
+
 type BudgetYearLifecycleTarget = {
   id: string
   year: number
@@ -169,6 +171,24 @@ async function copyBudgetYearContent(
   }
 }
 
+/**
+ * Copies each current member's income allocations, so the copy splits shared
+ * costs by income from the start instead of showing no income. Former members
+ * are left out: their income must not count in a new budget.
+ */
+export async function copyIncomeAllocations(
+  tx: PrismaTx,
+  allocations: SourceAllocation[],
+  targetId: string,
+  memberIds: Set<string>,
+) {
+  const kept = allocations.filter((a) => memberIds.has(a.job.userId))
+  if (kept.length === 0) return
+  await tx.householdIncomeAllocation.createMany({
+    data: kept.map((a) => ({ jobId: a.jobId, budgetYearId: targetId, allocationPct: a.allocationPct })),
+  })
+}
+
 export async function deleteBudgetYearWithDependencies(
   tx: PrismaTx,
   yearId: string,
@@ -252,7 +272,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
     return reply.status(201).send(budgetYear)
   })
 
-  // POST /households/:id/budget-years/:yearId/copy — copy expenses + savings to a new year or simulation
+  // POST /households/:id/budget-years/:yearId/copy — copy expenses, savings + income allocations to a new year or simulation
   fastify.post('/households/:id/budget-years/:yearId/copy', { preHandler: authenticate }, async (request, reply) => {
     const { id: householdId, yearId } = request.params as { id: string; yearId: string }
     const { sub: userId, role } = request.user
@@ -271,6 +291,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
         include: {
           expenses: { where: notDeleted, include: { customSplits: true } },
           savingsEntries: { where: notDeleted, include: { customSplits: true } },
+          incomeAllocations: { select: { jobId: true, allocationPct: true, job: { select: { userId: true } } } },
         },
       }),
       prisma.householdMember.findMany({ where: { householdId }, select: { userId: true } }),
@@ -294,6 +315,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
           data: { householdId, year: data.year, status: deriveBudgetStatus(data.year), copiedFromId: source.id },
         })
         await copyBudgetYearContent(tx, source, created.id, memberIds, rates)
+        await copyIncomeAllocations(tx, source.incomeAllocations, created.id, memberIds)
         return tx.budgetYear.findUnique({
           where: { id: created.id },
           include: { _count: { select: { expenses: { where: notDeleted }, savingsEntries: { where: notDeleted } } } },
@@ -315,6 +337,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
           },
         })
         await copyBudgetYearContent(tx, source, created.id, memberIds, rates)
+        await copyIncomeAllocations(tx, source.incomeAllocations, created.id, memberIds)
         return tx.budgetYear.findUnique({
           where: { id: created.id },
           include: { _count: { select: { expenses: { where: notDeleted }, savingsEntries: { where: notDeleted } } } },

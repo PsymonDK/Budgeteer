@@ -421,7 +421,7 @@ The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-imple
 ```
 
 - Calendar transitions run in `lib/budgetYearLifecycle.ts` at API startup, daily at 00:05, and before the monthly automations. RETIRED years are never auto-restored
-- Copying a year carries currency, account and period fields; foreign-currency entries are re-priced (unlocked) at today's rate
+- Copying a year carries currency, account and period fields; foreign-currency entries are re-priced (unlocked) at today's rate. Current members' income allocations are copied too, so the new year splits by income from the start; later changes to the source's allocations don't follow
 
 - New regular-year status is date-derived: year < current = RETIRED, year = current = ACTIVE, year > current = FUTURE
 - Manually retired current/future regular years can be restored to their date-derived status or hard-deleted; past retired regular years remain protected history

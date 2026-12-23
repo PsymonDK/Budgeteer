@@ -18,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API request limit (#293)** — the default is now 1,000 requests per 15 minutes for each signed-in user, instead of 200 for everyone behind one address, and pages reuse data for half a minute instead of loading it again on every visit. If you set `API_RATE_LIMIT_MAX=200` yourself, raise it.
 - **Overview (#294)** — the personal start page is called Overview, as in the menu, and leads with net income, which is what the surplus is based on; gross is listed below. Browser tabs show the page and household name.
 
-
 ### Fixed
 - **Unpaid December payments after New Year (#287)** — payments still open when the year closes can be marked paid until 31 March. They stay in the reminders and show on the dashboard as "Still open from 2026", Mark-as-paid links keep working, and automatic transfers missed over New Year are caught up. Pay/No-pay no longer closes unpaid manual December items. Everything else in a closed year stays read-only.
 - **Edits that weren't saved (#288)** — changing an expense, savings entry or bonus from a foreign currency back to the base currency now sticks, and emptying a field (notes, period, employer, job end date, tax card fields, override note) clears it instead of silently keeping the old value. A savings entry without a category can be edited again.
@@ -34,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Profile settings (#300)** — the budget warning switches now hide those warnings. The preferred currency and uncategorised expenses settings are gone, as they never did anything.
 - **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
 - **Share of the transfer (#290)** — with an automatic transfer, the dashboard could show this month's transfer next to your share of another month's. Both are now for the same month.
-
+- **Copied budget years keep their income allocations (#285)** — copying a year or creating a simulation left out the income allocations, so the copy showed no income and split shared costs evenly, also once it became the active year on 1 January. The allocations of the household's current members are now copied too. Years that were already copied are not changed.
 
 ### Security
 - **Updated packages (#296)** — security updates for the packages Budgeteer uses, from 37 known problems to 6. The rest are in Prisma's command-line tool and in the file server's own dependencies, and wait for new versions of those.
