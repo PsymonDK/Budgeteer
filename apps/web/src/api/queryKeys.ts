@@ -49,6 +49,8 @@ export const qk = {
   savingsHistory: (householdId: Id) => ['savings-history', householdId] as const,
   trends: (householdId: Id) => ['trends', householdId] as const,
   compare: (householdId: Id, yearIdA: string, yearIdB: string) => ['compare', householdId, yearIdA, yearIdB] as const,
+  /** GET /households/:id/forecast; basisId '' lets the API pick the budget to project */
+  forecast: (householdId: Id, year: number, basisId: string) => ['forecast', householdId, year, basisId] as const,
   incomeSummary: (householdId: Id) => ['income-summary', householdId] as const,
 
   // ── Receipts ────────────────────────────────────────────────────────────────

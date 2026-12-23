@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Missing next year's budget (#287)** — in December the household dashboard says so when there is no budget for next year yet, with a link to Budget years. After New Year it explains what's missing instead of only "No active budget year".
+- **Forecast (#283)** — a new Forecast page under "Plan & look back" shows a future year month by month with the income that applies in each month. Enter a raise, a new job, a one-month payslip or a bonus with a future date on the income page, and the forecast shows from which month it changes each member's share of the household's expenses, what each member pays and has left, and the household's surplus. A budget year uses one salary for the whole year, so it couldn't show this. The forecast uses the future year's own budget once it has entries and otherwise projects the current one; any budget or simulation can be picked instead. It warns about your own jobs that aren't allocated to the household. Nothing is stored. New endpoint: `GET /households/:id/forecast`.
 
 ### Changed
 - **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
 - **Share of the transfer (#290)** — with an automatic transfer, the dashboard could show this month's transfer next to your share of another month's. Both are now for the same month.
 - **Copied budget years keep their income allocations (#285)** — copying a year or creating a simulation left out the income allocations, so the copy showed no income and split shared costs evenly, also once it became the active year on 1 January. The allocations of the household's current members are now copied too. Years that were already copied are not changed.
+- **Planned salaries no longer show as current (#283)** — adding a salary record with a future date made the job card on the income page show it as today's salary. The card now shows the salary that applies this month and the next planned one below it, and future records and jobs are marked "Upcoming". `GET /users/:id/jobs` returns the planned one as `upcomingSalary`.
 
 ### Security
 - **Updated packages (#296)** — security updates for the packages Budgeteer uses, from 37 known problems to 6. The rest are in Prisma's command-line tool and in the file server's own dependencies, and wait for new versions of those.

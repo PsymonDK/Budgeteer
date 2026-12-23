@@ -4,6 +4,7 @@ import {
   BonusData,
   budgetMonthlyIncomeForJob,
   buildIncomeHistory,
+  currentAndNextSalary,
   HistoryJob,
   isJobActiveInMonth,
   monthlyIncomeForJob,
@@ -302,5 +303,25 @@ describe('buildIncomeHistory', () => {
     expect(buckets[0].net).toBe(6000)
     expect(buckets[1].gross).toBe(0)
     expect(buckets[1].perJob).toEqual([])
+  })
+})
+
+describe('currentAndNextSalary', () => {
+  const record = (from: string, gross: number) => ({
+    effectiveFrom: new Date(from), grossAmount: new Decimal(gross), netAmount: new Decimal(gross), rateUsed: null, deductionsSource: null,
+  })
+  const now = { year: 2026, month: 12 }
+
+  it('keeps the current salary current when a later one is planned', () => {
+    const records = [record('2028-01-01', 3), record('2027-04-01', 2), record('2025-01-01', 1)]
+    const { latestSalary, upcomingSalary } = currentAndNextSalary(records, now)
+    expect(latestSalary?.grossAmount.toNumber()).toBe(1)
+    expect(upcomingSalary?.grossAmount.toNumber()).toBe(2)
+  })
+
+  it('counts a record from the month it starts in', () => {
+    const { latestSalary, upcomingSalary } = currentAndNextSalary([record('2026-12-31', 1)], now)
+    expect(latestSalary).not.toBeNull()
+    expect(upcomingSalary).toBeNull()
   })
 })

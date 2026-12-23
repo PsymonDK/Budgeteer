@@ -4,7 +4,7 @@ import { Modal } from '../../components/Modal'
 import { FormError } from '../../components/FormError'
 import { inputClass } from '../../lib/styles'
 import { DeductionPanel } from './DeductionPanel'
-import { fmtDate } from './helpers'
+import { fmtDate, isUpcoming } from './helpers'
 import type { Job } from './types'
 import type { SalaryEditor } from './useIncomeEditors'
 
@@ -43,7 +43,10 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
           <tbody>
             {salaryRecords.map((r) => (
               <tr key={r.id} className="border-b border-gray-800/50 last:border-0">
-                <td className="py-2 pr-4 text-gray-300">{fmtDate(r.effectiveFrom)}</td>
+                <td className="py-2 pr-4 text-gray-300 whitespace-nowrap">
+                  {fmtDate(r.effectiveFrom)}
+                  {isUpcoming(r.effectiveFrom) && <span className="ml-2 text-xs bg-gray-800 text-gray-300 border border-gray-700 px-1.5 py-0.5 rounded">Upcoming</span>}
+                </td>
                 <td className="py-2 pr-4 text-gray-300 tabular-nums">{fmt(r.grossAmount, '')}</td>
                 <td className="py-2 pr-4 text-gray-100 tabular-nums">{fmt(r.netAmount, '')}</td>
                 <td className="py-2 pr-4 text-gray-500 text-xs">{r.currencyCode ?? baseCurrency}</td>
@@ -67,6 +70,7 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
 
       {/* Add / Edit record */}
       <h3 className="text-sm font-medium text-gray-400 mb-3">{editingSalary ? 'Edit salary record' : 'Add salary record'}</h3>
+      <p className="text-xs text-gray-500 -mt-2 mb-3">Use a future date to plan a raise. It counts from that month, and the household's Forecast page includes it.</p>
       <form onSubmit={handleSalarySubmit} className="space-y-3">
         <div className={`grid gap-3 ${salaryJob?.country === 'DK' ? 'grid-cols-3' : 'grid-cols-4'}`}>
           <div>

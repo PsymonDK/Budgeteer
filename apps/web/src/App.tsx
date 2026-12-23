@@ -40,6 +40,7 @@ const IncomePage = lazyNamed(() => import('./pages/income/IncomePage'), 'IncomeP
 const HouseholdIncomePage = lazyNamed(() => import('./pages/HouseholdIncomePage'), 'HouseholdIncomePage')
 const BudgetYearsPage = lazyNamed(() => import('./pages/budget-years/BudgetYearsPage'), 'BudgetYearsPage')
 const ComparePage = lazyNamed(() => import('./pages/ComparePage'), 'ComparePage')
+const ForecastPage = lazyNamed(() => import('./pages/ForecastPage'), 'ForecastPage')
 const SavingsPage = lazyNamed(() => import('./pages/savings/SavingsPage'), 'SavingsPage')
 const NewReceiptPage = lazyNamed(() => import('./pages/receipts/NewReceiptPage'), 'NewReceiptPage')
 const ReceiptsPage = lazyNamed(() => import('./pages/receipts/ReceiptsPage'), 'ReceiptsPage')
@@ -88,6 +89,7 @@ function App() {
               <Route path="budget-years" element={page(<BudgetYearsPage />)} />
               <Route path="history" element={page(<HistoryPage />)} />
               <Route path="compare" element={page(<ComparePage />)} />
+              <Route path="forecast" element={page(<ForecastPage />)} />
               <Route path="settings" element={page(<HouseholdPage />)} />
               <Route path="trash" element={page(<TrashPage />)} />
             </Route>

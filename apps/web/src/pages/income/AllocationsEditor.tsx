@@ -19,7 +19,9 @@ export function AllocationsEditor({ job, households, allocations, fmt }: Allocat
         {households.map((h) => {
           const pctStr = getAllocationPct(job, h.id)
           const pct = parseFloat(pctStr) || 0
-          const net = job.latestSalary ? parseFloat(job.latestSalary.netAmount) * pct / 100 : 0
+          // A job that hasn't started yet shows its first planned salary
+          const salary = job.latestSalary ?? job.upcomingSalary
+          const net = salary ? parseFloat(salary.netAmount) * pct / 100 : 0
           return (
             <div key={h.id} className="flex items-center gap-3">
               <span className="text-sm text-gray-300 w-44 truncate">{h.name}</span>
@@ -29,7 +31,7 @@ export function AllocationsEditor({ job, households, allocations, fmt }: Allocat
                   min="0" max="999" step="1"
                   className="w-20 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400 tabular-nums" />
                 <span className="text-gray-500 text-sm">%</span>
-                {pct > 0 && job.latestSalary && (
+                {pct > 0 && salary && (
                   <span className="text-gray-400 text-xs tabular-nums">= {fmt(net)} / mo net</span>
                 )}
               </div>

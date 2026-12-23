@@ -10,6 +10,7 @@
 - **Income splitting** — costs divided between household members proportionally to their income contribution
 - **Flexible expense frequencies** — weekly, fortnightly, monthly, quarterly, biannual, and annual expenses all normalised to a monthly equivalent
 - **Budget years & simulations** — create future budgets or what-if simulations alongside your active year
+- **Forecast** — see a future year month by month with planned raises, job changes and payslips, and how they move each member's share
 - **Savings tracking** — planned savings with per-member ownership splits and custom categories
 - **Income flow diagram** — Sankey chart showing how each member's income flows into expense categories, savings, and surplus
 - **Expense calendar** — yearly grid view showing exactly which months each charge hits

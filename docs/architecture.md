@@ -38,7 +38,7 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Page templates**: every page inside the shell renders `<Page template=…>` (`components/Page.tsx`) instead of its own `max-w-* mx-auto px-6 py-8` wrapper. The template sets width and gutters (16 → 24 → 28 → 36px across the size classes):
   - `dashboard`: household and personal dashboards — full width
   - `list`: expenses, savings, receipts, trash, categories, budget years, personal income, admin tables — full width
-  - `analysis`: history, compare, household income — full width
+  - `analysis`: history, compare, forecast, household income — full width
   - `form`: profile, household settings, change password, new receipt — 56rem, centred
 - **Container queries** (`@tailwindcss/container-queries`): components that sit in variable-width cells style themselves by their own width (`@container` + `@xl:…`), not the viewport.
 - **Dashboard widget grid** (`components/WidgetGrid.tsx`): the household and personal dashboards are a `<WidgetGrid>` of `<Widget span={{ 2, 3, 4, 6 }}>` tiles. The grid has 1 column, then 2 from 600px, 3 from 960px, 4 from 1400px and 6 from 2200px of its own width, and packs rows densely; each widget sets how many columns it spans at each count. A widget whose content renders nothing takes no cell. Widget content fills the cell height, so tiles in a row line up; long lists (the dashboard expense list) scroll inside their tile instead of stretching the row.
@@ -454,6 +454,18 @@ Any two budget years (including simulations) within a household can be compared 
 
 ---
 
+## Forecast
+
+`GET /households/:id/forecast` works out a future calendar year month by month (`lib/forecast.ts`, pure; the route only loads data). Nothing is stored.
+
+- **Income**: each month uses the salary record or override that applies in it, so shares move from the month a raise, job change or planned payslip takes effect. Budget-included bonuses dated in the year count as amount ÷ 12, as on the dashboard. Only current members count
+- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. AVERAGE and FORWARD_LOOKING households set aside `monthlyEquivalent` every month; PAY_NO_PAY households pay part-year expenses in their active months
+- **Income allocations** come from the basis, else the default year, else the newest year that has some (copied years and simulations start without)
+- **`changes`** lists every month a job's allocated gross salary moves; January is compared with the December before
+- **`unallocatedJobs`** names only the caller's own jobs that earn in the year but aren't allocated to the household
+
+---
+
 ## API Structure
 
 ```
@@ -537,6 +549,7 @@ GET    /households/:id/income-summary
 GET    /households/:id/savings-history
 GET    /households/:id/trends
 GET    /households/:id/compare
+GET    /households/:id/forecast                        # ?year= (after the current one) &basisId= (optional budget year)
 GET    /households/:id/accounts
 POST   /households/:id/accounts
 PUT    /households/:id/accounts/:accountId
