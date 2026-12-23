@@ -211,6 +211,7 @@ export async function deleteBudgetYearWithDependencies(
 
   await tx.householdIncomeAllocation.deleteMany({ where: { budgetYearId: yearId } })
   await tx.budgetTransfer.deleteMany({ where: { budgetYearId: yearId } })
+  await tx.agentChange.deleteMany({ where: { parentId: yearId } })
   await tx.budgetYear.updateMany({ where: { copiedFromId: yearId }, data: { copiedFromId: null } })
   await tx.budgetYear.delete({ where: { id: yearId } })
 }

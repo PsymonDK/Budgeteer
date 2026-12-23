@@ -120,7 +120,13 @@ budgeteer/
 - id, email, name, passwordHash, role (`SYSTEM_ADMIN` | `BOOKKEEPER` | `USER`), isActive, isProxy, mustChangePassword, avatarUrl, failedLoginAttempts, lockedUntil, sessionsValidAfter
 
 **api_tokens** — access tokens for scripts and AI agents (see [Access tokens and MCP](#access-tokens-and-mcp))
-- userId, name, tokenHash (SHA-256, unique), hint (first characters), scope (`READ`), expiresAt (nullable; null = never), lastUsedAt (nullable), revokedAt (nullable)
+- userId, name, tokenHash (SHA-256, unique), hint (first characters), scope (`READ` | `WRITE`), expiresAt (nullable; null = never), lastUsedAt (nullable), revokedAt (nullable)
+
+**agent_changes** — changes an agent prepared and saved with a `WRITE` token
+- userId, tokenId, kind (`EXPENSE` | `SAVINGS` | `PAYSLIP` | `SALARY` | `BONUS`), action (`ADD` | `UPDATE` | `DELETE`), status (`PREPARED` | `SAVED` | `UNDONE`)
+- title and context (what is shown), parentId (budget year or job; no foreign key, removed with the budget year), recordId (null until an added record exists)
+- body (JSON, the request that saves it), before and after (JSON, the record's stored fields), changes (JSON, the old and new values as shown)
+- expiresAt (one hour; unsaved ones are purged hourly), savedAt, undoneAt
 
 **user_preferences** — per-user settings (1:1 with user)
 - userId, defaultHouseholdId, preferredCurrency, notifyOverAllocation, notifyExpensesExceedIncome, notifyNoSavings, notifyUncategorised, showDashboardSparklines
@@ -505,8 +511,12 @@ GET    /users/me/income/sankey
 GET    /users/me/dashboard
 
 GET    /users/me/api-tokens                          # session only; tokens that aren't revoked, with isExpired
-POST   /users/me/api-tokens                          # session only; { name, expiresInDays: number | null, currentPassword } — returns the token once
+POST   /users/me/api-tokens                          # session only; { name, scope?: READ | WRITE, expiresInDays: number | null, currentPassword } — returns the token once
 DELETE /users/me/api-tokens/:tokenId                 # session only; revokes it
+GET    /users/me/agent-changes                       # the latest 50 saved changes, undone ones included
+POST   /users/me/agent-changes                       # WRITE token only; checks a change and returns what would be saved, with warnings
+POST   /users/me/agent-changes/:changeId/save        # WRITE token only; saves exactly what was prepared
+POST   /users/me/agent-changes/:changeId/undo        # WRITE token or session; 409 CHANGED_SINCE when the record was changed again
 
 GET    /users/me/accounts
 POST   /users/me/accounts
@@ -673,9 +683,19 @@ GET    /config
 ## Access tokens and MCP
 
 - A user creates access tokens under Profile → Access (`apps/api/src/lib/apiTokens.ts`). A token is `bgt_` plus 256 random bits; only its SHA-256 is stored. Creating one needs the current password
-- It is sent as `Authorization: Bearer bgt_…`, like a session's JWT. `authenticate` accepts it for `GET` requests only, except the routes in `SESSION_ONLY_ROUTES` (user list, own account, tokens, notification settings). `requireAdmin` never accepts one
+- It is sent as `Authorization: Bearer bgt_…`, like a session's JWT. `authenticate` accepts it for `GET` requests, except the routes in `SESSION_ONLY_ROUTES` (user list, own account, tokens, notification settings), and with the scope `WRITE` for preparing, saving and undoing agent changes. `requireAdmin` never accepts one
 - A token acts as its user with the role `USER`, whatever role the user has, so an administrator's token only reaches households they are a member of
 - `revokeAllSessions` (password change or reset, role change, deactivation) revokes the user's tokens too
 - `/mcp` (`routes/mcp.ts`, tools in `lib/mcpServer.ts`) serves the Model Context Protocol over Streamable HTTP without keeping sessions. In Docker it is `/api/mcp` on the web port; nginx answers 404 under `/.well-known/` so clients looking for OAuth details don't get the app's HTML
 - Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
-- `scope` only has `READ`. Tools that change data need a new scope, allowed route by route in `apiTokenDenial`
+- A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_bonus`, `prepare_removal`, `save_changes`, `list_recent_changes` and `undo_change`
+
+### Changes by agents
+
+- Two steps (`routes/agentChanges.ts`, checks and display in `lib/agentChanges.ts`). Preparing stores an `AgentChange` and returns the old and new values, the resulting monthly average or net, and warnings; the budget isn't touched. Saving takes only the id, so an agent can't save something else than it was shown
+- The user confirms in the chat. The tools tell the agent to ask, but the API can't check it; the log and undo are there for when it goes wrong
+- Saving calls the app's own route in-process (`APPLY_ROUTES` in `lib/apiTokens.ts`) with a key that is random per run of the API. The same routes refuse a `WRITE` token that calls them directly, so every change is prepared and logged
+- Saving is refused when the record changed after preparing; undoing when it changed after saving. What the app updates by itself (exchange rates, a net calculated from the tax card) doesn't count as a change
+- Undo moves an added record to the trash, takes a removed one out of it, and writes a changed one's stored fields back
+- Misread figures: a payslip needs its deduction lines, and gross minus the lines must be the net within 1. Warnings, which never block: gross or net more than 20% from the usual, a factor of 5 or more (decimal separator), AM-bidrag that isn't 8%, a period far from now, a month or date that already has pay, an entry with the same name, a similar bonus
+- Not possible for agents: jobs, tax cards, income allocations, budget years, marking as paid, settings. A new kind of change needs an `AgentChangeKind`, its fields in `lib/agentChanges.ts`, and its route in `APPLY_ROUTES`

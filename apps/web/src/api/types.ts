@@ -154,7 +154,8 @@ export interface ApiToken {
   name: string
   /** The token's first characters */
   hint: string
-  scope: 'READ'
+  /** WRITE: may also prepare and save changes */
+  scope: 'READ' | 'WRITE'
   expiresAt: string | null
   isExpired: boolean
   lastUsedAt: string | null
@@ -164,6 +165,21 @@ export interface ApiToken {
 /** POST /users/me/api-tokens: the only time the token itself is returned */
 export interface CreatedApiToken extends ApiToken {
   token: string
+}
+
+/** GET /users/me/agent-changes: a change saved with one of the user's access tokens */
+export interface AgentChange {
+  id: string
+  kind: 'EXPENSE' | 'SAVINGS' | 'PAYSLIP' | 'SALARY' | 'BONUS'
+  action: 'ADD' | 'UPDATE' | 'DELETE'
+  title: string
+  /** The household and budget year, or the job */
+  context: string
+  /** Old and new values; amounts have a currency */
+  changes: { label: string; from: string | null; to: string | null; currency?: string }[]
+  tokenName: string
+  savedAt: string
+  undoneAt: string | null
 }
 
 // ── Accounts ──────────────────────────────────────────────────────────────────

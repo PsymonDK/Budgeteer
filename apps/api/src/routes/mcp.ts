@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { requireApiToken } from '../plugins/authenticate'
-import { createBudgeteerMcpServer, type ApiGet } from '../lib/mcpServer'
+import { createBudgeteerMcpServer, type ApiCall } from '../lib/mcpServer'
 
 /**
  * /mcp — the Model Context Protocol endpoint for AI agents (Streamable HTTP, no session kept).
@@ -14,14 +14,14 @@ export async function mcpRoutes(fastify: FastifyInstance, { version }: { version
     preHandler: requireApiToken,
     handler: async (request, reply) => {
       const authorization = request.headers.authorization!
-      const get: ApiGet = async (url) => {
+      const api: ApiCall = async (method, url, body) => {
         // Runs the route in-process. The caller's address keeps rate limiting per client.
-        const res = await fastify.inject({ method: 'GET', url, headers: { authorization }, remoteAddress: request.ip })
+        const res = await fastify.inject({ method, url, headers: { authorization }, remoteAddress: request.ip, ...(body && { payload: body }) })
         return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null }
       }
 
       const handler = createMcpHandler(
-        () => createBudgeteerMcpServer({ get, userId: request.user.sub, version }),
+        () => createBudgeteerMcpServer({ api, userId: request.user.sub, version, canWrite: request.apiToken!.scope === 'WRITE' }),
         { onerror: (err) => request.log.warn({ err }, 'MCP request failed') },
       )
       // Ends an open stream when the client goes away

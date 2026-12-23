@@ -181,7 +181,7 @@ async function assertJobOwnership(jobId: string, requesterId: string, requesterR
  * the first day of the override's month — never today's date, so a record
  * dated in another tax year uses that year's tax card.
  */
-async function resolveDeductions(
+export async function resolveDeductions(
   jobId: string,
   jobCountry: string,
   gross: number,

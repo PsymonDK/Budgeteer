@@ -1,0 +1,329 @@
+// Changes an AI agent makes in two steps: it prepares one, shows the user exactly what would be
+// saved, and saves it once the user agrees. This file has the parts without a database: what can
+// be asked for, how old and new values are shown, and the checks that catch a misread amount.
+// The steps themselves are in routes/agentChanges.ts.
+import type { AgentChangeKind } from '@prisma/client'
+import { z } from 'zod'
+import { BASE_CURRENCY } from './currency'
+import type { PayslipLine } from './taxCalcDK'
+
+// ── What can be asked for ─────────────────────────────────────────────────────
+
+const amount = z.number().positive().max(99_999_999.99)
+const currencyCode = z.string().length(3).toUpperCase()
+const recordId = z.string().min(1).max(50)
+const dayOfMonth = z.number().int().min(1).max(31)
+const monthNumber = z.number().int().min(1).max(12)
+
+const AMOUNT_NOTE = 'A plain number: the Danish 12.345,67 is 12345.67.'
+
+const entryFields = {
+  id: recordId.optional().describe('The entry to change. Leave out to add a new one. When changing, pass only the fields that change.'),
+  budgetYearId: recordId.optional().describe('Budget year to add it to. Default: the active one.'),
+  label: z.string().trim().min(1).max(200).optional().describe('Name, e.g. "Internet"'),
+  amount: amount.optional().describe(`Amount per payment, not per month unless it is paid monthly. ${AMOUNT_NOTE}`),
+  frequency: z.enum(['WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']).optional().describe('How often that amount is paid'),
+  currencyCode: currencyCode.optional().describe(`Default for a new entry: ${BASE_CURRENCY}`),
+  accountId: recordId.nullable().optional().describe('Account it is paid from, from list_categories_and_accounts'),
+  dueDay: dayOfMonth.nullable().optional().describe('Day of the month it is paid'),
+  paymentMethod: z.enum(['AUTOMATIC', 'MANUAL']).optional().describe('AUTOMATIC (default) for direct debit or card, MANUAL when someone has to pay it'),
+  ownership: z.enum(['SHARED', 'INDIVIDUAL', 'CUSTOM']).optional().describe('Who pays: SHARED by income (default), INDIVIDUAL with ownedByUserId, CUSTOM with customSplits'),
+  ownedByUserId: recordId.nullable().optional().describe('Member who pays all of it, from list_households'),
+  customSplits: z.array(z.object({ userId: recordId, pct: z.number().min(0).max(100) })).max(50).optional().describe('Percentage per member, adding up to 100'),
+  notes: z.string().max(2000).nullable().optional(),
+}
+
+const ExpenseInput = z.object({
+  ...entryFields,
+  categoryId: recordId.optional().describe('From list_categories_and_accounts. Needed for a new expense.'),
+  startMonth: monthNumber.nullable().optional().describe('First month of the year it applies, when not all year'),
+  endMonth: monthNumber.nullable().optional().describe('Last month of the year it applies, when not all year. A yearly payment falls in this month.'),
+})
+
+const SavingsInput = z.object({
+  ...entryFields,
+  categoryId: recordId.nullable().optional().describe('A savings category from list_categories_and_accounts'),
+})
+
+export const PAYSLIP_LINE_TYPES = ['benefit_in_kind', 'employee_pension', 'atp', 'gross_deduction', 'am_bidrag', 'a_skat', 'net_deduction'] as const
+
+const lines = z.array(z.object({
+  label: z.string().trim().min(1).max(200).describe('As printed on the payslip'),
+  amount: z.number().nonnegative().max(99_999_999.99).describe('Positive, also when printed with a minus'),
+  type: z.enum(PAYSLIP_LINE_TYPES),
+})).max(50)
+
+const LINES_NOTE = 'employee_pension: the employee\'s own share only; atp; gross_deduction: other deductions before tax (salary sacrifice, health insurance before tax); am_bidrag; a_skat; net_deduction: after tax (canteen, staff club, health insurance after tax); benefit_in_kind: the taxed value of a benefit such as a free phone, which is not taken from the pay. Leave out the employer\'s pension, holiday pay sections and year-to-date columns.'
+
+const jobId = recordId.optional().describe("One of the user's own jobs, from get_my_income. Not needed with one job.")
+
+const PayslipInput = z.object({
+  jobId,
+  year: z.number().int().min(2000).max(2100),
+  month: monthNumber,
+  grossAmount: amount.describe(`Pay for the period before all deductions, without reimbursements. ${AMOUNT_NOTE}`),
+  netAmount: amount.describe('The amount paid out, exactly as printed. Never calculate it yourself: it is used to check the other figures.'),
+  currencyCode: currencyCode.describe(`Currency printed on the payslip. Only ${BASE_CURRENCY} can be saved for a single month.`),
+  lines: lines.min(1).describe(`Every deduction for the period. ${LINES_NOTE}`),
+  note: z.string().max(500).nullable().optional(),
+})
+
+const SalaryInput = z.object({
+  jobId,
+  effectiveFrom: z.iso.date().describe('First day the salary applies, YYYY-MM-DD. A salary that already starts that day is replaced.'),
+  grossAmount: amount.describe(`Monthly pay before deductions. ${AMOUNT_NOTE}`),
+  netAmount: amount.optional().describe('Monthly pay after deductions. Leave out when it is not known: it is calculated when the job has a Danish tax card. Needed together with lines.'),
+  currencyCode: currencyCode.describe('Currency the salary is paid in'),
+  lines: lines.optional().describe(`Deductions, when known from a payslip. Without them the net is calculated from the tax card if there is one. ${LINES_NOTE}`),
+})
+
+const BonusInput = z.object({
+  id: recordId.optional().describe('The bonus to change. Leave out to add a new one. When changing, pass only the fields that change.'),
+  jobId,
+  label: z.string().trim().min(1).max(200).optional(),
+  grossAmount: amount.optional().describe(`Before tax. ${AMOUNT_NOTE}`),
+  netAmount: amount.nullable().optional().describe('After tax. Null or left out: calculated when the job has a Danish tax card.'),
+  includePension: z.boolean().optional().describe("Whether the employee's pension percentage is taken from it, when the net is calculated"),
+  paymentDate: z.iso.date().optional(),
+  includeInBudget: z.boolean().optional().describe('Whether it counts as income in the budget. Ask the user when adding one.'),
+  budgetMode: z.enum(['ONE_OFF', 'SPREAD_ANNUALLY']).optional().describe('When it counts: ONE_OFF in the month it is paid, or SPREAD_ANNUALLY over twelve months'),
+  currencyCode: currencyCode.optional(),
+})
+
+const RemovalInput = z.object({
+  record: z.enum(['EXPENSE', 'SAVINGS', 'PAYSLIP', 'SALARY', 'BONUS']).describe('PAYSLIP is one month\'s pay (an "override" in get_my_income)'),
+  id: recordId,
+})
+
+/** What each prepare tool takes. */
+export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, BONUS: BonusInput, REMOVAL: RemovalInput }
+
+export const PrepareChangeSchema = z.discriminatedUnion('kind', [
+  ExpenseInput.extend({ kind: z.literal('EXPENSE') }),
+  SavingsInput.extend({ kind: z.literal('SAVINGS') }),
+  PayslipInput.extend({ kind: z.literal('PAYSLIP') }),
+  SalaryInput.extend({ kind: z.literal('SALARY') }),
+  BonusInput.extend({ kind: z.literal('BONUS') }),
+  RemovalInput.extend({ kind: z.literal('REMOVAL') }),
+])
+
+export type AgentPayslipLine = z.infer<typeof lines>[number]
+
+const LINE_TYPES: Record<(typeof PAYSLIP_LINE_TYPES)[number], Pick<PayslipLine, 'type' | 'sankeyGroup'>> = {
+  benefit_in_kind: { type: 'benefit_in_kind', sankeyGroup: 'brutto_benefits' },
+  employee_pension: { type: 'pre_am', sankeyGroup: 'pension_employee' },
+  atp: { type: 'pre_am', sankeyGroup: 'atp' },
+  gross_deduction: { type: 'pre_am', sankeyGroup: 'brutto_benefits' },
+  am_bidrag: { type: 'am_bidrag', sankeyGroup: 'am_bidrag' },
+  a_skat: { type: 'a_skat', sankeyGroup: 'a_skat' },
+  net_deduction: { type: 'post_tax', sankeyGroup: 'other_deductions' },
+}
+
+export const toPayslipLines = (given: AgentPayslipLine[]): PayslipLine[] =>
+  given.map(({ label, amount, type }) => ({ label, amount, ...LINE_TYPES[type], isCalculated: false }))
+
+// ── Stored values, as kept in AgentChange.before and .after ───────────────────
+
+/** A record's stored fields with amounts as strings and dates as ISO strings. */
+export type Snapshot = Record<string, unknown>
+
+const ENTRY_FIELDS = [
+  'label', 'amount', 'frequency', 'monthlyEquivalent', 'forwardMonthlyEquivalent', 'dueDay', 'paymentMethod', 'notes',
+  'currencyCode', 'originalAmount', 'rateUsed', 'rateDate', 'ownership', 'ownedByUserId', 'categoryId', 'accountId',
+]
+const PAY_FIELDS = ['grossAmount', 'netAmount', 'payslipLines', 'pensionEmployerMonthly', 'deductionsSource']
+
+/** The columns an undo puts back. */
+export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {
+  EXPENSE: [...ENTRY_FIELDS, 'startMonth', 'endMonth'],
+  SAVINGS: ENTRY_FIELDS,
+  PAYSLIP: ['year', 'month', 'note', ...PAY_FIELDS],
+  SALARY: ['effectiveFrom', 'currencyCode', 'rateUsed', ...PAY_FIELDS],
+  BONUS: ['label', 'grossAmount', 'netAmount', 'paymentDate', 'includeInBudget', 'budgetMode', 'currencyCode', 'rateUsed', 'deductionsSource', 'includePension'],
+}
+
+// Changed by the daily currency update, so a difference isn't someone's edit
+const SYSTEM_FIELDS = new Set(['monthlyEquivalent', 'forwardMonthlyEquivalent', 'rateUsed', 'rateDate', 'originalAmount', 'pensionEmployerMonthly'])
+// Follow the tax card when the net is calculated from it
+const TAX_CARD_FIELDS = new Set(['netAmount', 'payslipLines'])
+
+interface CustomSplit { userId: string; pct: { toString(): string } }
+
+export function snapshot(kind: AgentChangeKind, row: Record<string, unknown>): Snapshot {
+  const out: Snapshot = {}
+  for (const field of STORED_FIELDS[kind]) {
+    const value = row[field]
+    if (value === null || value === undefined) out[field] = null
+    else if (value instanceof Date) out[field] = value.toISOString()
+    else if (typeof value === 'object' && !Array.isArray(value)) out[field] = String(value) // Decimal
+    else out[field] = value
+  }
+  if (kind === 'EXPENSE' || kind === 'SAVINGS') {
+    out.customSplits = ((row.customSplits ?? []) as CustomSplit[])
+      .map((s) => ({ userId: s.userId, pct: Number(s.pct) }))
+      .sort((a, b) => a.userId.localeCompare(b.userId))
+  }
+  return out
+}
+
+const comparable = (field: string, value: unknown) =>
+  JSON.stringify(field === 'payslipLines' && Array.isArray(value) ? (value as PayslipLine[]).map((l) => [l.label, l.amount, l.type]) : value ?? null)
+
+const comparableSplits = (value: unknown) => ((value ?? []) as CustomSplit[]).map((s) => `${s.userId}:${Number(s.pct)}`).join()
+
+/** Whether a record still has the values someone chose, ignoring what the app updates by itself. */
+export function isSameRecord(a: Snapshot, b: Snapshot): boolean {
+  const calculated = a.deductionsSource === 'CALCULATED' && b.deductionsSource === 'CALCULATED'
+  return comparableSplits(a.customSplits) === comparableSplits(b.customSplits) && Object.keys(a).every((field) =>
+    field === 'customSplits' || SYSTEM_FIELDS.has(field) || (calculated && TAX_CARD_FIELDS.has(field)) || comparable(field, a[field]) === comparable(field, b[field]))
+}
+
+// ── Old and new values, as shown ──────────────────────────────────────────────
+
+export interface ChangeRow {
+  label: string
+  from: string | null
+  to: string | null
+  /** Set when from and to are amounts */
+  currency?: string
+}
+
+/** Names of the categories, accounts and members a snapshot refers to, by id. */
+export type Names = Map<string, string>
+
+const FREQUENCY: Record<string, string> = {
+  WEEKLY: 'Weekly', FORTNIGHTLY: 'Every two weeks', MONTHLY: 'Monthly', QUARTERLY: 'Quarterly', BIANNUAL: 'Twice a year', ANNUAL: 'Yearly',
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+interface Field { label: string; amountIn?: 'own' | 'base'; show: (s: Snapshot, names: Names) => string | null }
+
+const text = (field: string) => (s: Snapshot) => (s[field] === null || s[field] === undefined ? null : String(s[field]))
+const money = (field: string) => (s: Snapshot) => (s[field] === null || s[field] === undefined ? null : Number(s[field]).toFixed(2))
+const day = (field: string) => (s: Snapshot) => (s[field] ? String(s[field]).slice(0, 10) : null)
+const named = (field: string) => (s: Snapshot, names: Names) => (s[field] ? names.get(String(s[field])) ?? 'Unknown' : null)
+const month = (field: string) => (s: Snapshot) => (s[field] ? MONTHS[Number(s[field]) - 1] : null)
+
+function paidBy(s: Snapshot, names: Names): string {
+  if (s.ownership === 'INDIVIDUAL') return named('ownedByUserId')(s, names) ?? 'Unknown'
+  if (s.ownership === 'CUSTOM') return (s.customSplits as CustomSplit[]).map((c) => `${names.get(c.userId) ?? 'Unknown'} ${Number(c.pct)}%`).join(', ')
+  return 'Shared by income'
+}
+
+function deductions(s: Snapshot): string | null {
+  const given = s.payslipLines as PayslipLine[] | null
+  if (!given || given.length === 0) return null
+  return given.map((l) => `${l.label} ${l.amount.toFixed(2)}${l.type === 'benefit_in_kind' ? ' (benefit, not deducted)' : ''}`).join('; ')
+}
+
+const ENTRY_ROWS: Field[] = [
+  { label: 'Name', show: text('label') },
+  { label: 'Amount', amountIn: 'own', show: money('amount') },
+  { label: 'Paid', show: (s) => FREQUENCY[String(s.frequency)] },
+  { label: 'Monthly average', amountIn: 'base', show: money('monthlyEquivalent') },
+  { label: 'Category', show: named('categoryId') },
+  { label: 'First month', show: month('startMonth') },
+  { label: 'Last month', show: month('endMonth') },
+  { label: 'Account', show: named('accountId') },
+  { label: 'Due day', show: text('dueDay') },
+  { label: 'Payment', show: (s) => (s.paymentMethod === 'MANUAL' ? 'By hand' : 'Automatic') },
+  { label: 'Paid by', show: paidBy },
+  { label: 'Notes', show: text('notes') },
+]
+const PAY_ROWS: Field[] = [
+  { label: 'Gross', amountIn: 'own', show: money('grossAmount') },
+  { label: 'Net', amountIn: 'own', show: money('netAmount') },
+  { label: 'Deductions', show: deductions },
+]
+
+const SHOWN: Record<AgentChangeKind, Field[]> = {
+  EXPENSE: ENTRY_ROWS,
+  SAVINGS: ENTRY_ROWS,
+  PAYSLIP: [{ label: 'Month', show: (s) => `${MONTHS[Number(s.month) - 1]} ${s.year}` }, ...PAY_ROWS, { label: 'Note', show: text('note') }],
+  SALARY: [{ label: 'From', show: day('effectiveFrom') }, ...PAY_ROWS],
+  BONUS: [
+    { label: 'Name', show: text('label') },
+    { label: 'Payment date', show: day('paymentDate') },
+    { label: 'Gross', amountIn: 'own', show: money('grossAmount') },
+    { label: 'Net', amountIn: 'own', show: money('netAmount') },
+    { label: 'In the budget', show: (s) => (!s.includeInBudget ? 'No' : s.budgetMode === 'SPREAD_ANNUALLY' ? 'Spread over twelve months' : 'In the month it is paid') },
+  ],
+}
+
+const currencyOf = (s: Snapshot | null) => (s?.currencyCode as string | null | undefined) ?? BASE_CURRENCY
+
+/** The values that differ. Without `before` it's a new record, without `after` a removed one. */
+export function changeRows(kind: AgentChangeKind, before: Snapshot | null, after: Snapshot | null, names: Names): ChangeRow[] {
+  const currencyChanges = before !== null && after !== null && currencyOf(before) !== currencyOf(after)
+  const rows: ChangeRow[] = []
+  for (const field of SHOWN[kind]) {
+    const from = before && field.show(before, names)
+    const to = after && field.show(after, names)
+    if (field.amountIn === 'own' && currencyChanges) {
+      rows.push({ label: field.label, from: `${from} ${currencyOf(before)}`, to: `${to} ${currencyOf(after)}` })
+    } else if (from !== to) {
+      rows.push({ label: field.label, from, to, ...(field.amountIn && { currency: field.amountIn === 'base' ? BASE_CURRENCY : currencyOf(after ?? before) }) })
+    }
+  }
+  return rows
+}
+
+export function changeTitle(kind: AgentChangeKind, s: Snapshot): string {
+  if (kind === 'PAYSLIP') return `Payslip ${MONTHS[Number(s.month) - 1]} ${s.year}`
+  if (kind === 'SALARY') return `Salary from ${day('effectiveFrom')(s)}`
+  return String(s.label)
+}
+
+// ── Checks for misread amounts ────────────────────────────────────────────────
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+const kr = (n: number, currency = BASE_CURRENCY) => `${n.toFixed(2)} ${currency}`
+
+/** Gross minus everything taken from the pay. A benefit in kind is taxed but not taken from it. */
+export const netFromLines = (gross: number, given: PayslipLine[]) =>
+  round2(gross - given.filter((l) => l.type !== 'benefit_in_kind').reduce((s, l) => s + l.amount, 0))
+
+/** Why the figures of a payslip don't fit together, or null when they do (within 1). */
+export function payslipMismatch(gross: number, net: number, given: PayslipLine[]): string | null {
+  const expected = netFromLines(gross, given)
+  if (Math.abs(expected - net) <= 1) return null
+  return `Gross ${gross.toFixed(2)} minus the deductions is ${expected.toFixed(2)}, but the net is ${net.toFixed(2)}: ${Math.abs(round2(expected - net)).toFixed(2)} apart. `
+    + 'A line is missing, counted twice or misread. Read the document again, and ask the user if it still does not add up. Do not change a figure just to make it fit.'
+}
+
+/** AM-bidrag is 8% of the pay after pension, ATP and other deductions before tax. */
+export function amBidragWarning(gross: number, given: PayslipLine[]): string | null {
+  const sum = (type: PayslipLine['type']) => given.filter((l) => l.type === type).reduce((s, l) => s + l.amount, 0)
+  const paid = sum('am_bidrag')
+  if (paid === 0) return null
+  const base = gross - sum('pre_am')
+  // Payslips differ in whether a taxed benefit is already part of the gross
+  const possible = [base, base + sum('benefit_in_kind')].map((b) => b * 0.08)
+  if (possible.some((p) => Math.abs(p - paid) <= Math.max(5, p * 0.02))) return null
+  return `AM-bidrag is ${paid.toFixed(2)}, but 8% of the pay after deductions before tax is ${possible[0].toFixed(2)}. Check the gross amount, the pension and the line types.`
+}
+
+const UNUSUAL = 0.2
+/** A misplaced decimal separator is a factor of ten or more; half of that leaves room for a real difference on top. */
+const SHIFT = 5
+
+function shiftWarning(what: string, value: number, usual: number, currency?: string): string | null {
+  const ratio = value / usual
+  if (ratio < SHIFT && ratio > 1 / SHIFT) return null
+  return `${what} ${kr(value, currency)} is ${ratio > 1 ? `${ratio.toFixed(1)} times` : `only ${Math.round(ratio * 100)}% of`} ${kr(usual, currency)}. Check that the decimal separator was read correctly.`
+}
+
+/** Pay that is far from what the job usually pays. Amounts in base currency. */
+export function unusualPayWarning(what: 'Gross' | 'Net', value: number, usual: number): string | null {
+  if (usual <= 0) return null
+  const difference = value / usual - 1
+  if (Math.abs(difference) <= UNUSUAL) return null
+  return shiftWarning(what, value, usual)
+    ?? `${what} ${kr(value)} is ${Math.round(Math.abs(difference) * 100)}% ${difference > 0 ? 'higher' : 'lower'} than the usual ${kr(usual)}.`
+}
+
+/** A changed entry whose monthly average moves by a factor that suggests a misread amount. */
+export function entryAmountWarning(before: Snapshot, after: Snapshot): string | null {
+  const usual = Number(before.monthlyEquivalent)
+  return usual > 0 ? shiftWarning('The new monthly average', Number(after.monthlyEquivalent), usual) : null
+}

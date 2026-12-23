@@ -1,24 +1,33 @@
 import { describe, it, expect } from 'vitest'
 import { createMcpHandler } from '@modelcontextprotocol/server'
-import { compact, createBudgeteerMcpServer, type ApiGet } from './mcpServer'
+import { compact, createBudgeteerMcpServer, type ApiCall } from './mcpServer'
 
-/** Calls one tool over the protocol, with the API's answers given per path. */
-async function call(name: string, args: Record<string, unknown>, answers: Record<string, unknown>) {
-  const requested: string[] = []
-  const get: ApiGet = async (path) => {
-    requested.push(path)
-    return path in answers ? { status: 200, body: answers[path] } : { status: 403, body: { error: 'Forbidden' } }
-  }
-  const handler = createMcpHandler(() => createBudgeteerMcpServer({ get, userId: 'me', version: '1' }))
+async function send(method: string, params: object, api: ApiCall, canWrite: boolean) {
+  const handler = createMcpHandler(() => createBudgeteerMcpServer({ api, userId: 'me', version: '1', canWrite }))
   const res = await handler.fetch(new Request('http://x/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   }))
   const text = await res.text()
-  const message = JSON.parse(text.startsWith('{') ? text : /^data: (.+)$/m.exec(text)![1])
-  return { requested, isError: message.result.isError === true, text: message.result.content[0].text as string }
+  return JSON.parse(text.startsWith('{') ? text : /^data: (.+)$/m.exec(text)![1]).result
 }
+
+/** Calls one tool over the protocol, with the API's answers given per path. */
+async function call(name: string, args: Record<string, unknown>, answers: Record<string, unknown>, canWrite = false) {
+  const requested: string[] = []
+  const sent: unknown[] = []
+  const api: ApiCall = async (_method, path, body) => {
+    requested.push(path)
+    if (body) sent.push(body)
+    return path in answers ? { status: 200, body: answers[path] } : { status: 403, body: { error: 'Forbidden' } }
+  }
+  const result = await send('tools/call', { name, arguments: args }, api, canWrite)
+  return { requested, sent, isError: result.isError === true, text: result.content[0].text as string }
+}
+
+const toolNames = async (canWrite: boolean) =>
+  ((await send('tools/list', {}, async () => ({ status: 200, body: null }), canWrite)).tools as { name: string }[]).map((t) => t.name)
 
 const home = { id: 'h1', name: 'Home', members: [] }
 const years = [{ id: 'y27', year: 2027, status: 'FUTURE' }, { id: 'y26', year: 2026, status: 'ACTIVE' }]
@@ -62,5 +71,33 @@ describe('MCP tools', () => {
       '/households/h1/summary?year=2027': { surplus: '10.00', expenses: { totalMonthly: '5.00', items: [{ label: 'Rent' }] } },
     })
     expect(JSON.parse(r.text)).toEqual({ surplus: '10.00', expenses: { totalMonthly: '5.00' } })
+  })
+})
+
+describe('MCP tools that make changes', () => {
+  it('are only there for a token that may make changes', async () => {
+    const readOnly = await toolNames(false)
+    expect(readOnly.filter((n) => /^(prepare|save|undo)/.test(n))).toEqual([])
+    expect(await toolNames(true)).toEqual(expect.arrayContaining([...readOnly, 'prepare_payslip', 'save_changes', 'undo_change']))
+  })
+
+  it('prepares a new expense in the active budget year without saving it', async () => {
+    const r = await call('prepare_expense', { label: 'Internet', amount: 299, frequency: 'MONTHLY', categoryId: 'c1' }, {
+      '/households': [home],
+      '/households/h1/budget-years': years,
+      '/users/me/agent-changes': { id: 'x1', warnings: [] },
+    }, true)
+    expect(r.sent).toEqual([{ kind: 'EXPENSE', label: 'Internet', amount: 299, frequency: 'MONTHLY', categoryId: 'c1', budgetYearId: 'y26' }])
+    expect(JSON.parse(r.text)).toMatchObject({ id: 'x1', saved: false })
+  })
+
+  it('leaves an existing expense in its own budget year', async () => {
+    const r = await call('prepare_expense', { id: 'e1', amount: 349 }, { '/users/me/agent-changes': { id: 'x1' } }, true)
+    expect(r.sent).toEqual([{ kind: 'EXPENSE', id: 'e1', amount: 349 }])
+  })
+
+  it('reports each change it saves, also when another fails', async () => {
+    const r = await call('save_changes', { changeIds: ['x1', 'x2'] }, { '/users/me/agent-changes/x2/save': { id: 'x2', title: 'Internet' } }, true)
+    expect(JSON.parse(r.text)).toEqual([{ saved: false, id: 'x1', error: 'Forbidden' }, { saved: true, id: 'x2', title: 'Internet' }])
   })
 })

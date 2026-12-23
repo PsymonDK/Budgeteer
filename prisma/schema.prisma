@@ -115,9 +115,32 @@ enum PaymentMethod {
   MANUAL
 }
 
-// What an access token may do. Only reading for now; a scope for changes gets its own value.
+// What an access token may do
 enum ApiTokenScope {
   READ
+  // Also prepares and saves changes (see AgentChange)
+  WRITE
+}
+
+enum AgentChangeKind {
+  EXPENSE
+  SAVINGS
+  // One month's pay, a MonthlyIncomeOverride
+  PAYSLIP
+  SALARY
+  BONUS
+}
+
+enum AgentChangeAction {
+  ADD
+  UPDATE
+  DELETE
+}
+
+enum AgentChangeStatus {
+  PREPARED
+  SAVED
+  UNDONE
 }
 
 enum ReceiptStatus {
@@ -161,6 +184,7 @@ model User {
   notificationDeliveries    NotificationDelivery[]
   reminderActionTokens      ReminderActionToken[]
   apiTokens                 ApiToken[]
+  agentChanges              AgentChange[]
   createdCategories         Category[]
   preferences               UserPreferences?
   ownedExpenses             Expense[]              @relation("OwnedExpenses")
@@ -689,8 +713,44 @@ model ApiToken {
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime      @default(now())
+  changes    AgentChange[]
 
   @@index([userId])
+}
+
+// A change an agent prepared with a WRITE token and, once the user agreed, saved. Also the
+// log on the profile page, from which a saved change can be undone (see routes/agentChanges.ts).
+model AgentChange {
+  id        String            @id @default(cuid())
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  token     ApiToken          @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  tokenId   String
+  kind      AgentChangeKind
+  action    AgentChangeAction
+  status    AgentChangeStatus @default(PREPARED)
+  // What it's about ("Internet") and where it belongs ("Home 2026", or the job)
+  title     String
+  context   String
+  // The budget year (expense, savings) or job (income) the record belongs to
+  parentId  String
+  // Null until an added record exists
+  recordId  String?
+  // Request body for the app's own route that saves it
+  body      Json?
+  // The record's stored fields before and after, to refuse a stale save or undo and to restore
+  before    Json?
+  after     Json?
+  // What is shown: [{ label, from, to, currency? }]
+  changes   Json
+  // A prepared change can be saved until then
+  expiresAt DateTime
+  savedAt   DateTime?
+  undoneAt  DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId, status, savedAt])
+  @@index([parentId])
 }
 
 model Automation {

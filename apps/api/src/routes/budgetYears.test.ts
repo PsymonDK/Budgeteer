@@ -97,6 +97,7 @@ describe('deleteBudgetYearWithDependencies', () => {
       savingsCustomSplit: { deleteMany: vi.fn() },
       householdIncomeAllocation: { deleteMany: vi.fn() },
       budgetTransfer: { deleteMany: vi.fn() },
+      agentChange: { deleteMany: vi.fn() },
       budgetYear: {
         updateMany: vi.fn(),
         delete: vi.fn(),
@@ -123,6 +124,7 @@ describe('deleteBudgetYearWithDependencies', () => {
 
     expect(tx.householdIncomeAllocation.deleteMany).toHaveBeenCalledWith({ where: { budgetYearId: 'budget-year-1' } })
     expect(tx.budgetTransfer.deleteMany).toHaveBeenCalledWith({ where: { budgetYearId: 'budget-year-1' } })
+    expect(tx.agentChange.deleteMany).toHaveBeenCalledWith({ where: { parentId: 'budget-year-1' } })
     expect(tx.budgetYear.updateMany).toHaveBeenCalledWith({
       where: { copiedFromId: 'budget-year-1' },
       data: { copiedFromId: null },
