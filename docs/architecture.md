@@ -106,6 +106,7 @@ budgeteer/
 ├── prisma/                  # schema.prisma, migrations/, seed.ts, receipt training CSV
 ├── docker/                  # Dockerfile.api, Dockerfile.web, nginx.conf, entrypoint.sh, db-push-prepare.sql
 ├── deploy/                  # docker-compose.yml, docker-compose.omv.yml (published images)
+├── scripts/                 # test-agents.mjs, the end-to-end test of agent access (npm run test:agents)
 ├── docs/                    # this file, review notes
 └── docker-compose.dev.yml   # full stack from source
 ```
