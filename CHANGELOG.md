@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Monthly obligations too low after updating to 0.60.0 or later (#318)** — when this month's transfer was already paid, every line under Monthly obligations and Transfer by account was scaled down to that transfer's amount. A transfer saved before 0.60.0 doesn't include savings, so expenses and savings were both squeezed into it. The lines now always show the full amounts of the current budget. Only "your share is" next to a paid transfer follows that transfer's amount. No saved data was affected.
+
 ## [0.62.0] - 2026-12-23 — Planned income changes in future years
 
 ### Changed

@@ -12,12 +12,15 @@ export interface AccountBreakdown {
 export interface MemberBreakdown {
   userId: string
   name: string
+  /** What the member puts in per month under the current budget */
   monthlyTotal: number
+  /** The member's part of the transfer on screen, which keeps its amount once paid */
+  transferShare: number
   byAccount: Omit<AccountBreakdown, 'accountType'>[]
 }
 
 export interface TransferBreakdown {
-  /** The whole monthly transfer */
+  /** All expenses and savings per month under the current budget */
   monthlyTotal: number
   byAccount: AccountBreakdown[]
   byMember: MemberBreakdown[]
