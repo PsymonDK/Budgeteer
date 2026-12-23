@@ -1,4 +1,5 @@
 import type { FastifyReply } from 'fastify'
+import type { BudgetStatus } from '@prisma/client'
 import { prisma } from './prisma'
 
 // ── Internal ──────────────────────────────────────────────────────────────────
@@ -178,6 +179,15 @@ type BudgetModelType = 'AVERAGE' | 'FORWARD_LOOKING' | 'PAY_NO_PAY'
 interface OccurrenceAmounts {
   scheduledAmount: { toString(): string }
   carriedAmount: { toString(): string }
+}
+
+/**
+ * The budget model to work out a year's monthly amounts with. Forward-looking amounts and
+ * Pay/No-pay obligations describe the current month of the active budget, so a past, future
+ * or simulated year is shown as average months.
+ */
+export function modelForYear(budgetModel: BudgetModelType, status: BudgetStatus): BudgetModelType {
+  return status === 'ACTIVE' ? budgetModel : 'AVERAGE'
 }
 
 /**

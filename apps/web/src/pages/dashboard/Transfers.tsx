@@ -7,6 +7,8 @@ type Fmt = (v: number | string) => string
 
 interface TransferHistoryProps {
   transfers: BudgetTransfer[]
+  /** A closed year: no Mark as paid or Revert */
+  readOnly: boolean
   collapsed: boolean
   onToggleCollapsed: () => void
   onMarkPaid: (t: BudgetTransfer) => void
@@ -15,7 +17,7 @@ interface TransferHistoryProps {
 }
 
 /** Collapsible table of the budget year's monthly transfers. */
-export function TransferHistory({ transfers, collapsed: historyCollapsed, onToggleCollapsed, onMarkPaid, onRevert, fmt }: TransferHistoryProps) {
+export function TransferHistory({ transfers, readOnly, collapsed: historyCollapsed, onToggleCollapsed, onMarkPaid, onRevert, fmt }: TransferHistoryProps) {
   return (
     <div>
       <button
@@ -63,7 +65,7 @@ export function TransferHistory({ transfers, collapsed: historyCollapsed, onTogg
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {t.status === 'PENDING' ? (
+                      {t.status === 'PENDING' ? !readOnly && (
                         <button
                           onClick={() => onMarkPaid(t)}
                           className="text-amber-400 hover:text-amber-300 text-xs font-medium transition-colors"
@@ -73,12 +75,14 @@ export function TransferHistory({ transfers, collapsed: historyCollapsed, onTogg
                       ) : (
                         <div className="flex items-center justify-end gap-2 text-xs text-gray-500">
                           {t.paidAt && <span>{new Date(t.paidAt).toLocaleDateString()}</span>}
-                          <button
-                            onClick={() => onRevert(t)}
-                            className="text-gray-500 hover:text-gray-300 transition-colors"
-                          >
-                            Revert
-                          </button>
+                          {!readOnly && (
+                            <button
+                              onClick={() => onRevert(t)}
+                              className="text-gray-500 hover:text-gray-300 transition-colors"
+                            >
+                              Revert
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>

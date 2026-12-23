@@ -82,7 +82,7 @@ export function pickForecastBasis<T extends BasisCandidate>(years: T[], year: nu
 
 /**
  * The budget year whose income allocations apply: the basis when it has any
- * (copied years and simulations start without), else the default year, else the
+ * (a year created empty, or copied before 0.60.0, has none), else the default year, else the
  * newest year that has some.
  */
 export function pickAllocationYear<T extends { id: string; year: number; status: string; allocationCount: number }>(

@@ -1,6 +1,7 @@
 import { prisma, notDeleted } from './prisma'
 import { BudgetStatus, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/client'
+import { pickDefaultBudgetYear } from './budgetYearSelection'
 import {
   budgetMonthlyIncomeForJob,
   BudgetYearBasis,
@@ -124,31 +125,59 @@ export function aggregateAllocatedIncome<J extends JobIncomeData>(
   }
 }
 
+/**
+ * The year whose income allocations a planned budget uses while it has none of its own: the
+ * household's default year. Only for future years and simulations; an active or retired year
+ * without allocations really has no income.
+ */
+export function pickBorrowedAllocationYear<T extends { id: string; year: number; status: string; allocationCount: number }>(
+  target: { id: string; status: string },
+  years: T[],
+): T | null {
+  if (target.status !== 'FUTURE' && target.status !== 'SIMULATION') return null
+  return pickDefaultBudgetYear(years.filter((y) => y.id !== target.id && y.allocationCount > 0))
+}
+
 // ── Database-backed wrappers ──────────────────────────────────────────────────
 
 /**
  * Allocated monthly gross/net income for a budget year (Decimal), with
  * per-member and per-allocation breakdowns. Two queries regardless of the
- * number of allocations.
+ * number of allocations. A future year or simulation without allocations uses the
+ * default year's (see pickBorrowedAllocationYear); `allocationsFrom` then names that year.
  */
 export async function calcIncomeForYearDetailed(
   budgetYearId: string,
   referenceDate: Date,
-): Promise<YearIncomeDetailed<JobWithIncomeData>> {
-  const [budgetYear, allocations] = await Promise.all([
-    prisma.budgetYear.findUnique({ where: { id: budgetYearId }, select: { year: true, status: true } }),
-    prisma.householdIncomeAllocation.findMany({
-      where: { budgetYearId },
-      include: { job: { include: JOB_INCOME_INCLUDE } },
-    }),
+): Promise<YearIncomeDetailed<JobWithIncomeData> & { allocationsFrom: { id: string; year: number } | null }> {
+  const loadAllocations = (id: string) => prisma.householdIncomeAllocation.findMany({
+    where: { budgetYearId: id },
+    include: { job: { include: JOB_INCOME_INCLUDE } },
+  })
+  const [budgetYear, own] = await Promise.all([
+    prisma.budgetYear.findUnique({ where: { id: budgetYearId }, select: { id: true, year: true, status: true, householdId: true } }),
+    loadAllocations(budgetYearId),
   ])
-  if (!budgetYear) return { totalMonthlyGross: ZERO, totalMonthlyNet: ZERO, members: [], allocations: [] }
+  if (!budgetYear) return { totalMonthlyGross: ZERO, totalMonthlyNet: ZERO, members: [], allocations: [], allocationsFrom: null }
 
-  return aggregateAllocatedIncome(
+  const lender = own.length === 0 ? await findBorrowedAllocationYear(budgetYear) : null
+  const allocations = lender ? await loadAllocations(lender.id) : own
+
+  const income = aggregateAllocatedIncome(
     allocations.map((a) => ({ job: a.job, userId: a.job.userId, allocationPct: a.allocationPct })),
     budgetYear,
     yearMonthOfLocalDate(referenceDate),
   )
+  return { ...income, allocationsFrom: lender && { id: lender.id, year: lender.year } }
+}
+
+async function findBorrowedAllocationYear(target: { id: string; status: BudgetStatus; householdId: string }) {
+  if (target.status !== 'FUTURE' && target.status !== 'SIMULATION') return null
+  const years = await prisma.budgetYear.findMany({
+    where: { householdId: target.householdId, status: { in: ['ACTIVE', 'FUTURE'] } },
+    select: { id: true, year: true, status: true, _count: { select: { incomeAllocations: true } } },
+  })
+  return pickBorrowedAllocationYear(target, years.map((y) => ({ ...y, allocationCount: y._count.incomeAllocations })))
 }
 
 /**

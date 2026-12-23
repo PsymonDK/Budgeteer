@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { TriangleAlert } from 'lucide-react'
@@ -90,7 +90,11 @@ export function ForecastPage() {
   const { user: me } = useAuth()
   const fmt = useFmt()
   const thisYear = new Date().getFullYear()
-  const [year, setYear] = useState(thisYear + 1)
+  const [searchParams] = useSearchParams()
+  const [year, setYear] = useState(() => {
+    const requested = Number(searchParams.get('year'))
+    return requested > thisYear && requested <= thisYear + YEARS_AHEAD ? requested : thisYear + 1
+  })
   const [basisId, setBasisId] = useState('')
 
   const { data: budgetYears = [] } = useBudgetYears(householdId)

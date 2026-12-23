@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('./prisma', () => ({ prisma: {}, notDeleted: { deletedAt: null }, includingTrashed: { deletedAt: undefined } }))
 
 import { Decimal } from '@prisma/client/runtime/client'
-import { aggregateAllocatedIncome } from './incomeCalc'
+import { aggregateAllocatedIncome, pickBorrowedAllocationYear } from './incomeCalc'
 import { JobIncomeData } from './jobIncome'
 
 const d = (v: string | number) => new Decimal(v)
@@ -55,5 +55,26 @@ describe('aggregateAllocatedIncome', () => {
     const result = aggregateAllocatedIncome([], active, ref)
     expect(result.totalMonthlyGross.isZero()).toBe(true)
     expect(result.members).toEqual([])
+  })
+})
+
+describe('pickBorrowedAllocationYear', () => {
+  const years = [
+    { id: 'active', year: 2026, status: 'ACTIVE', allocationCount: 2 },
+    { id: 'next', year: 2027, status: 'FUTURE', allocationCount: 0 },
+  ]
+
+  it('lends the active year to a planned year or simulation', () => {
+    expect(pickBorrowedAllocationYear({ id: 'next', status: 'FUTURE' }, years)?.id).toBe('active')
+    expect(pickBorrowedAllocationYear({ id: 'sim', status: 'SIMULATION' }, years)?.id).toBe('active')
+  })
+
+  it('never lends to an active or retired year', () => {
+    expect(pickBorrowedAllocationYear({ id: 'other', status: 'ACTIVE' }, years)).toBeNull()
+    expect(pickBorrowedAllocationYear({ id: 'old', status: 'RETIRED' }, years)).toBeNull()
+  })
+
+  it('returns null when no other year has allocations', () => {
+    expect(pickBorrowedAllocationYear({ id: 'next', status: 'FUTURE' }, [years[1]])).toBeNull()
   })
 })
