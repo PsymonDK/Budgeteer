@@ -1,10 +1,10 @@
 import { useState, useMemo } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
-import { useUserMe, useHouseholdDetail, useReceiptSummary } from '../../api/queries'
+import { useBudgetYears, useUserMe, useHouseholdDetail, useReceiptSummary } from '../../api/queries'
 import { useAuth } from '../../contexts/AuthContext'
 import { PageLoader } from '../../components/LoadingSpinner'
 import { MonthItemsPanel } from '../../components/MonthItemsPanel'
@@ -24,9 +24,10 @@ import type { DashboardSummary, SavingsHistoryRow } from './types'
 import type { ReceiptSummaryPeriod } from '../../api/types'
 import { Page } from '../../components/Page'
 import { Widget, WidgetGrid } from '../../components/WidgetGrid'
-import { StatusBadge } from '../../components/StatusBadge'
-import { statusLabel } from '../../lib/budgetYear'
+import { YearNote, YearPicker } from './YearPicker'
 import { CalendarPlus, TriangleAlert, X } from 'lucide-react'
+
+interface ReceiptRange { period: ReceiptSummaryPeriod; start: string; end: string }
 
 export function DashboardPage() {
   const { id: householdId } = useParams<{ id: string }>()
@@ -34,6 +35,12 @@ export function DashboardPage() {
   const { data: profile } = useUserMe()
   const fmt = useFmt()
   const baseCurrency = useBaseCurrency()
+
+  // The shown budget year: the active one unless another is picked (kept in the URL, so opening
+  // the dashboard from the menu always starts at the active year)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { data: budgetYears = [] } = useBudgetYears(householdId)
+  const pickedYearId = searchParams.get('budgetYearId')
 
   // DASH-002: monthly vs actual charge toggle
   const [expenseView, setExpenseView] = useState<'monthly' | 'actual'>('monthly')
@@ -43,9 +50,7 @@ export function DashboardPage() {
 
   // SAV-003: affordability slider (extra monthly savings)
   const [extraSavings, setExtraSavings] = useState(0)
-  const [receiptPeriod, setReceiptPeriod] = useState<ReceiptSummaryPeriod>('currentMonth')
-  const [receiptStartDate, setReceiptStartDate] = useState(() => startOfLocalMonthISO())
-  const [receiptEndDate, setReceiptEndDate] = useState(() => toLocalISODate())
+  const [receiptRange, setReceiptRange] = useState<ReceiptRange | null>(null)
 
   // Budget transfer state
   const [markPaidTransfer, setMarkPaidTransfer] = useState<BudgetTransfer | null>(null)
@@ -62,10 +67,33 @@ export function DashboardPage() {
   })
 
   const { data: summary, isLoading, isLoadingError } = useQuery<DashboardSummary>({
-    queryKey: qk.dashboard(householdId),
-    queryFn: async () => (await api.get<DashboardSummary>(`/households/${householdId}/summary`)).data,
+    queryKey: pickedYearId ? qk.dashboardForYear(householdId, pickedYearId) : qk.dashboard(householdId),
+    queryFn: async () =>
+      (await api.get<DashboardSummary>(`/households/${householdId}/summary`, { params: pickedYearId ? { budgetYearId: pickedYearId } : undefined })).data,
     enabled: !!householdId,
   })
+
+  const shownYear = budgetYears.find((y) => y.id === (pickedYearId ?? summary?.budgetYear?.id))
+  const thisYear = new Date().getFullYear()
+  // The running budget has a transfer due and payments to tick off; other years show average months
+  const isRunning = summary?.budgetYear?.status === 'ACTIVE'
+  const isPlan = summary?.budgetYear?.status === 'FUTURE' || summary?.budgetYear?.status === 'SIMULATION'
+
+  // Receipts follow the shown year: this month, or the whole of a past year
+  const { period: receiptPeriod, start: receiptStartDate, end: receiptEndDate } = receiptRange ?? (
+    shownYear && shownYear.year < thisYear
+      ? { period: 'custom' as const, start: `${shownYear.year}-01-01`, end: `${shownYear.year}-12-31` }
+      : { period: 'currentMonth' as const, start: startOfLocalMonthISO(), end: toLocalISODate() }
+  )
+  const updateReceiptRange = (change: Partial<ReceiptRange>) =>
+    setReceiptRange({ period: receiptPeriod, start: receiptStartDate, end: receiptEndDate, ...change })
+
+  function pickYear(budgetYearId: string | null) {
+    setSearchParams(budgetYearId ? { budgetYearId } : {})
+    setReceiptRange(null)
+    setExtraSavings(0)
+    setDismissed(new Set())
+  }
 
   const receiptCustomRangeValid = receiptPeriod !== 'custom' || Boolean(receiptStartDate && receiptEndDate && receiptStartDate <= receiptEndDate)
 
@@ -179,17 +207,12 @@ export function DashboardPage() {
   return (
     <Page template="dashboard">
 
-      {/* Budget year badge */}
-      {summary?.budgetYear && (
-        <div className="mb-5">
-          <StatusBadge status={summary.budgetYear.status} shape="pillLg">
-            {summary.budgetYear.year} · {statusLabel(summary.budgetYear.status)}
-          </StatusBadge>
-        </div>
-      )}
+      <YearPicker householdId={householdId} years={budgetYears} shown={shownYear} onPick={pickYear} />
 
       <h1 className="font-display text-3xl leading-tight mb-1">{household?.name ?? '…'}</h1>
       <p className="text-gray-400 text-sm mb-6">Dashboard</p>
+
+      {summary?.budgetYear && shownYear && <YearNote householdId={householdId} year={shownYear} allocationsFrom={summary.allocationsFrom} />}
 
       {/* DASH-003: Warning banners */}
       {visibleWarnings.length > 0 && (
@@ -265,6 +288,8 @@ export function DashboardPage() {
                 transferPaymentMethod={household?.transferPaymentMethod ?? 'MANUAL'}
                 transferDueDay={household?.transferDueDay ?? 1}
                 currentTransfer={currentTransfer}
+                isRunning={isRunning}
+                averageTransfer={transferBreakdown?.monthlyTotal}
                 myShare={me ? memberBreakdownMap.get(me.id)?.monthlyTotal ?? null : null}
                 onMarkPaid={openMarkPaid}
                 baseCurrency={baseCurrency}
@@ -287,9 +312,9 @@ export function DashboardPage() {
             {previousYearPanel && <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>{previousYearPanel}</Widget>}
 
             {/* Pay/No-pay: per-item paid checklist for the month */}
-            {summary?.budgetYear?.id && (
+            {!isPlan && (
               <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>
-                <MonthItemsPanel budgetYearId={summary.budgetYear.id} fmt={fmt} />
+                <MonthItemsPanel key={summary.budgetYear.id} budgetYearId={summary.budgetYear.id} title={isRunning ? undefined : 'Paid by hand'} fmt={fmt} />
               </Widget>
             )}
 
@@ -299,7 +324,7 @@ export function DashboardPage() {
                 expenses={expenses}
                 expenseView={expenseView}
                 setExpenseView={setExpenseView}
-                householdId={householdId}
+                expensesPath={`/households/${householdId}/expenses?budgetYearId=${summary.budgetYear.id}`}
                 fmt={fmt}
               />
             </Widget>
@@ -330,33 +355,38 @@ export function DashboardPage() {
               </Widget>
             )}
 
-            <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>
-              <ReceiptFlowSection
-                receiptSummary={receiptSummary}
-                receiptSankeyData={receiptSankeyData}
-                receiptPeriod={receiptPeriod}
-                setReceiptPeriod={setReceiptPeriod}
-                receiptStartDate={receiptStartDate}
-                setReceiptStartDate={setReceiptStartDate}
-                receiptEndDate={receiptEndDate}
-                setReceiptEndDate={setReceiptEndDate}
-                receiptCustomRangeValid={receiptCustomRangeValid}
-                baseCurrency={baseCurrency}
-                fmt={fmt}
-              />
-            </Widget>
+            {summary.budgetYear.status !== 'FUTURE' && (
+              <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>
+                <ReceiptFlowSection
+                  receiptSummary={receiptSummary}
+                  receiptSankeyData={receiptSankeyData}
+                  receiptPeriod={receiptPeriod}
+                  setReceiptPeriod={(period) => updateReceiptRange({ period })}
+                  receiptStartDate={receiptStartDate}
+                  setReceiptStartDate={(start) => updateReceiptRange({ start })}
+                  receiptEndDate={receiptEndDate}
+                  setReceiptEndDate={(end) => updateReceiptRange({ end })}
+                  receiptCustomRangeValid={receiptCustomRangeValid}
+                  baseCurrency={baseCurrency}
+                  fmt={fmt}
+                />
+              </Widget>
+            )}
 
             {/* Transfer history */}
-            <Widget span={{ 2: 2, 3: 2, 4: 2, 6: 2 }}>
-              <TransferHistory
-                transfers={transfers}
-                collapsed={historyCollapsed}
-                onToggleCollapsed={() => setHistoryCollapsed((c) => !c)}
-                onMarkPaid={openMarkPaid}
-                onRevert={handleRevert}
-                fmt={fmt}
-              />
-            </Widget>
+            {!(isPlan && transfers.length === 0) && (
+              <Widget span={{ 2: 2, 3: 2, 4: 2, 6: 2 }}>
+                <TransferHistory
+                  transfers={transfers}
+                  readOnly={!summary.budgetYear.paymentsOpen}
+                  collapsed={historyCollapsed}
+                  onToggleCollapsed={() => setHistoryCollapsed((c) => !c)}
+                  onMarkPaid={openMarkPaid}
+                  onRevert={handleRevert}
+                  fmt={fmt}
+                />
+              </Widget>
+            )}
 
             {/* Transfer breakdown by account */}
             <Widget span={{ 2: 2, 3: 1, 4: 2, 6: 1 }}>

@@ -433,6 +433,8 @@ The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-imple
 - Retired budget years are read-only, with one exception: payment status. Last calendar year's occurrences and transfers can be marked until 31 March (`paymentsOpen` in `lib/yearEnd.ts`), stay in reminders, and are listed on the household dashboard as "Still open from <year>" (`previousYearOpen` on the summary). Amounts, entries and income never change
 - `missingBudgetYear` on the summary flags a budget that should exist by now: next year's in December, or the current year's after New Year
 - Default household and user dashboards select the active regular budget year first; if no active year exists, they fall back to the earliest future regular year
+- The household dashboard's year badge is a picker (`pages/dashboard/YearPicker.tsx`); the picked year lives in the URL (`?budgetYearId=`), so opening the dashboard from the menu starts at the active year. Forward-looking amounts and Pay/No-pay obligations only describe the active budget's current month, so the summary and transfer breakdown show average months for every other year (`modelForYear`)
+- A FUTURE year or simulation without income allocations uses those of the household's default year (`pickBorrowedAllocationYear` in `lib/incomeCalc.ts`; `allocationsFrom` on the summary). An active or retired year only counts its own
 
 ---
 
@@ -463,7 +465,7 @@ Any two budget years (including simulations) within a household can be compared 
 
 - **Income**: each month uses the salary record or override that applies in it, so shares move from the month a raise, job change or planned payslip takes effect. Budget-included bonuses dated in the year count as amount ÷ 12, as on the dashboard. Only current members count
 - **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. AVERAGE and FORWARD_LOOKING households set aside `monthlyEquivalent` every month; PAY_NO_PAY households pay part-year expenses in their active months
-- **Income allocations** come from the basis, else the default year, else the newest year that has some (copied years and simulations start without)
+- **Income allocations** come from the basis, else the default year, else the newest year that has some (a year created empty, or copied before 0.60.0, has none)
 - **`changes`** lists every month a job's allocated gross salary moves; January is compared with the December before
 - **`unallocatedJobs`** names only the caller's own jobs that earn in the year but aren't allocated to the household
 

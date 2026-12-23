@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('./prisma', () => ({ prisma: {}, notDeleted: { deletedAt: null }, includingTrashed: { deletedAt: undefined } }))
 
-import { ownershipTarget, partitionByOwnership } from './ownership'
+import { modelForYear, ownershipTarget, partitionByOwnership } from './ownership'
 
 const item = (ownership: string, monthly: number, extra: { ownedByUserId?: string | null; customSplits?: { userId: string; pct: number }[] } = {}) => ({
   ownership,
@@ -38,5 +38,14 @@ describe('partitionByOwnership', () => {
   it('splits a resolved effective amount when given one', () => {
     const p = partitionByOwnership([{ ...item('SHARED', 100), effectiveAmount: 180 }], (i) => i.effectiveAmount)
     expect(p.shared).toBe(180)
+  })
+})
+
+describe('modelForYear', () => {
+  it('keeps the month-based models for the active budget only', () => {
+    expect(modelForYear('PAY_NO_PAY', 'ACTIVE')).toBe('PAY_NO_PAY')
+    expect(modelForYear('FORWARD_LOOKING', 'RETIRED')).toBe('AVERAGE')
+    expect(modelForYear('PAY_NO_PAY', 'FUTURE')).toBe('AVERAGE')
+    expect(modelForYear('PAY_NO_PAY', 'SIMULATION')).toBe('AVERAGE')
   })
 })
