@@ -24,7 +24,7 @@ export function toDateInput(iso: string) {
 export const emptyJob = (): JobForm => ({ name: '', employer: '', country: 'DK', startDate: toLocalISODate(), endDate: '' })
 export const emptySalary = (baseCurrency: string): SalaryForm => ({ grossAmount: '', netAmount: '', effectiveFrom: toLocalISODate(), currencyCode: baseCurrency })
 export const emptyOverride: OverrideForm = { year: String(new Date().getFullYear()), month: String(new Date().getMonth() + 1), grossAmount: '', netAmount: '', note: '' }
-export const emptyBonus = (baseCurrency: string): BonusForm => ({ label: '', grossAmount: '', netAmount: '', paymentDate: toLocalISODate(), includeInBudget: true, budgetMode: 'ONE_OFF', currencyCode: baseCurrency })
+export const emptyBonus = (baseCurrency: string): BonusForm => ({ label: '', grossAmount: '', netAmount: '', paymentDate: toLocalISODate(), includeInBudget: true, budgetMode: 'ONE_OFF', currencyCode: baseCurrency, typeNet: false, includePension: false })
 export const emptyTaxCard = (): TaxCardForm => ({ effectiveFrom: toLocalISODate(), traekprocent: '', personfradragMonthly: '3875', municipality: '', pensionEmployeePct: '', pensionEmployerPct: '', atpAmount: '', bruttoItems: [] })
 export const emptyDeductionOverrides = (): DeductionOverrides => ({ amBidragAmount: '', aSkattAmount: '', pensionEmployeeAmount: '', atpAmount: '' })
 

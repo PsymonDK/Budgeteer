@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { Decimal } from '@prisma/client/runtime/client'
 import {
   BonusData,
+  bonusNetFromTaxCard,
   budgetMonthlyIncomeForJob,
   buildIncomeHistory,
   currentAndNextSalary,
@@ -323,5 +324,19 @@ describe('currentAndNextSalary', () => {
     const { latestSalary, upcomingSalary } = currentAndNextSalary([record('2026-12-31', 1)], now)
     expect(latestSalary).not.toBeNull()
     expect(upcomingSalary).toBeNull()
+  })
+})
+
+describe('bonusNetFromTaxCard', () => {
+  const cards = [taxCard('2026-01-01', 40), taxCard('2027-01-01', 50)]
+
+  it('uses the tax card in effect on the payment date', () => {
+    expect(bonusNetFromTaxCard('DK', cards, 10000, date('2026-12-31'), false)?.toNumber()).toBe(5520)
+    expect(bonusNetFromTaxCard('DK', cards, 10000, date('2027-01-01'), false)?.toNumber()).toBe(4600)
+  })
+
+  it('gives nothing before the first tax card or outside Denmark', () => {
+    expect(bonusNetFromTaxCard('DK', cards, 10000, date('2025-12-31'), false)).toBeNull()
+    expect(bonusNetFromTaxCard('SE', cards, 10000, date('2026-06-01'), false)).toBeNull()
   })
 })

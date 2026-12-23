@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
 import { getApiError } from '../../lib/apiError'
-import { calcDanishDeductions, type LiveDeductions } from '../../lib/danishTaxPreview'
+import { calcDanishBonus, calcDanishDeductions, type LiveBonusDeductions, type LiveDeductions } from '../../lib/danishTaxPreview'
 import type { PayslipExtraction } from '../../lib/parsePayslipCsv'
 import {
   buildTaxCardPayload, deductionSubmission, emptyBonus, emptyDeductionOverrides, emptyJob, emptyOverride,
@@ -283,7 +283,7 @@ export type OverrideEditor = ReturnType<typeof useOverrideEditor>
 
 // ── Bonuses ───────────────────────────────────────────────────────────────────
 
-export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId) {
+export function useBonusEditor(jobs: Job[], taxCards: Record<string, TaxCardSettings[]>, baseCurrency: string, targetUserId?: TargetUserId) {
   const trashedToast = useTrashedToast()
   const queryClient = useQueryClient()
   const [bonusJobId, setBonusJobId] = useState<string | null>(null)
@@ -292,10 +292,29 @@ export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId
   const [bonusError, setBonusError] = useState('')
   const [confirmDeleteBonus, setConfirmDeleteBonus] = useState<{ jobId: string; bonusId: string } | null>(null)
 
+  // ── DK tax card context: net is calculated unless the user types it ─────────
+
+  const bonusJob = jobs.find((j) => j.id === (editingBonus?.jobId ?? bonusJobId)) ?? null
+
+  const bonusTaxCard = useMemo((): TaxCardSettings | null => {
+    if (bonusJob?.country !== 'DK') return null
+    return taxCardAt(taxCards[bonusJob.id] ?? [], bonusForm.paymentDate)
+  }, [bonusJob, taxCards, bonusForm.paymentDate])
+
+  const netIsCalculated = !!bonusTaxCard && !bonusForm.typeNet
+
+  const bonusLiveCalc = useMemo((): LiveBonusDeductions | null => {
+    const gross = parseFloat(bonusForm.grossAmount)
+    if (!bonusTaxCard || !gross) return null
+    return calcDanishBonus(gross, taxCardPreviewSettings(bonusTaxCard), bonusForm.includePension)
+  }, [bonusTaxCard, bonusForm.grossAmount, bonusForm.includePension])
+
   const createBonusMutation = useMutation({
     mutationFn: (data: BonusForm) =>
       api.post(`/jobs/${bonusJobId}/bonuses`, {
-        label: data.label, grossAmount: parseFloat(data.grossAmount), netAmount: parseFloat(data.netAmount),
+        label: data.label, grossAmount: parseFloat(data.grossAmount),
+        // null: the API calculates it from the tax card
+        netAmount: netIsCalculated ? null : parseFloat(data.netAmount), includePension: data.includePension,
         paymentDate: data.paymentDate, includeInBudget: data.includeInBudget,
         budgetMode: data.includeInBudget && data.budgetMode ? data.budgetMode : undefined,
         ...(data.currencyCode && data.currencyCode !== baseCurrency ? { currencyCode: data.currencyCode } : {}),
@@ -312,7 +331,8 @@ export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId
   const updateBonusMutation = useMutation({
     mutationFn: (data: BonusForm) =>
       api.put(`/jobs/${editingBonus!.jobId}/bonuses/${editingBonus!.id}`, {
-        label: data.label, grossAmount: parseFloat(data.grossAmount), netAmount: parseFloat(data.netAmount),
+        label: data.label, grossAmount: parseFloat(data.grossAmount),
+        netAmount: netIsCalculated ? null : parseFloat(data.netAmount), includePension: data.includePension,
         paymentDate: data.paymentDate, includeInBudget: data.includeInBudget,
         budgetMode: data.includeInBudget && data.budgetMode ? data.budgetMode : undefined,
         // Always sent: leaving it out keeps the old currency
@@ -344,7 +364,7 @@ export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId
   }
 
   function openEditBonus(b: Bonus) {
-    setEditingBonus(b); setBonusForm({ label: b.label, grossAmount: b.grossAmount, netAmount: b.netAmount, paymentDate: toDateInput(b.paymentDate), includeInBudget: b.includeInBudget, budgetMode: b.budgetMode ?? '', currencyCode: b.currencyCode ?? baseCurrency }); setBonusError('')
+    setEditingBonus(b); setBonusForm({ label: b.label, grossAmount: b.grossAmount, netAmount: b.netAmount, paymentDate: toDateInput(b.paymentDate), includeInBudget: b.includeInBudget, budgetMode: b.budgetMode ?? '', currencyCode: b.currencyCode ?? baseCurrency, typeNet: b.deductionsSource !== 'CALCULATED', includePension: b.includePension }); setBonusError('')
   }
 
   function closeBonus() {
@@ -355,7 +375,13 @@ export function useBonusEditor(baseCurrency: string, targetUserId?: TargetUserId
     e.preventDefault(); if (editingBonus) updateBonusMutation.mutate(bonusForm); else createBonusMutation.mutate(bonusForm)
   }
 
+  /** Switch between the calculated net and typing it; typing starts from the calculated amount. */
+  function setTypeNet(typeNet: boolean) {
+    setBonusForm({ ...bonusForm, typeNet, netAmount: typeNet && bonusLiveCalc ? String(bonusLiveCalc.net) : bonusForm.netAmount })
+  }
+
   return {
+    bonusJob, bonusTaxCard, netIsCalculated, bonusLiveCalc, setTypeNet,
     bonusJobId, editingBonus, bonusForm, setBonusForm, bonusError, confirmDeleteBonus, setConfirmDeleteBonus,
     createBonusMutation, updateBonusMutation, deleteBonusMutation,
     openAddBonus, openEditBonus, closeBonus, handleBonusSubmit,
@@ -451,7 +477,7 @@ export function useTaxCardEditor() {
     queryClient.invalidateQueries({ queryKey: qk.salary(taxCardJobId) })
     queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
     queryClient.invalidateQueries({ queryKey: qk.allOverridesAll() })
-    queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
+    queryClient.invalidateQueries({ queryKey: qk.allBonusesAll() })
     queryClient.invalidateQueries({ queryKey: qk.jobsAll() })
   }
 
@@ -483,7 +509,7 @@ export function useTaxCardEditor() {
       queryClient.invalidateQueries({ queryKey: qk.salary(taxCardPayslipJobId) })
       queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
       queryClient.invalidateQueries({ queryKey: qk.allOverridesAll() })
-      queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
+      queryClient.invalidateQueries({ queryKey: qk.allBonusesAll() })
       queryClient.invalidateQueries({ queryKey: qk.jobsAll() })
       setTaxCardPayslipData(null)
       setTaxCardPayslipJobId(null)
@@ -582,6 +608,7 @@ export function usePayslipImport() {
         try {
           await api.post(`/jobs/${jobId}/taxcard`, taxCard)
           queryClient.invalidateQueries({ queryKey: qk.taxCardsAll() })
+          queryClient.invalidateQueries({ queryKey: qk.allBonusesAll() })
           queryClient.invalidateQueries({ queryKey: qk.salary(jobId) })
           queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
           queryClient.invalidateQueries({ queryKey: qk.jobsAll() })

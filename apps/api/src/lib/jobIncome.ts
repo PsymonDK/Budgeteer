@@ -18,7 +18,7 @@
  * formatting a response.
  */
 import { Decimal } from '@prisma/client/runtime/client'
-import { calcDanishDeductions, BruttoItem, TaxCardInput } from './taxCalcDK'
+import { calcDanishBonusNet, calcDanishDeductions, BruttoItem, TaxCardInput } from './taxCalcDK'
 
 // ── Input shapes (structurally compatible with Prisma rows) ───────────────────
 
@@ -181,6 +181,17 @@ export function taxCardToInput(card: TaxCardData): TaxCardInput {
     atpAmount: card.atpAmount != null ? Number(card.atpAmount.toString()) : null,
     bruttoItems: (card.bruttoItems as BruttoItem[] | null) ?? null,
   }
+}
+
+/**
+ * Net amount of a bonus from the tax card in effect on its payment date, in the
+ * bonus's own currency. Null when it can't be calculated (job outside Denmark,
+ * or no tax card by then) and the net has to be typed.
+ */
+export function bonusNetFromTaxCard(country: string, cards: TaxCardData[], gross: number, paymentDate: Date, includePension: boolean): Decimal | null {
+  if (country !== 'DK') return null
+  const card = pickTaxCardAt(cards, paymentDate)
+  return card ? new Decimal(calcDanishBonusNet(gross, taxCardToInput(card), includePension)) : null
 }
 
 /**

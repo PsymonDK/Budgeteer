@@ -1,4 +1,4 @@
-// Live preview of Danish payroll deductions for the salary / override forms.
+// Live preview of Danish payroll deductions for the salary / override / bonus forms.
 // Frontend preview ONLY — the API recalculates and stores the real values
 // (apps/api/src/lib/taxCalcDK.ts).
 
@@ -39,4 +39,19 @@ export function calcDanishDeductions(
   const pensionEmployer = settings.pensionEmployerPct ? r2(gross * settings.pensionEmployerPct / 100) : 0
   const net = r2(gross - preAmTotal - amBidrag - aSkat)
   return { amBidrag, aSkat, atp, pensionEmployee, pensionEmployer, bruttoTotal, bruttoItems, net }
+}
+
+export interface LiveBonusDeductions { pension: number; amBidrag: number; aSkat: number; net: number }
+
+/** Bonus on top of a salary: no personfradrag or ATP (the salary uses them), pension only when chosen. */
+export function calcDanishBonus(
+  gross: number,
+  settings: { traekprocent: number; pensionEmployeePct?: number | null },
+  includePension: boolean,
+): LiveBonusDeductions {
+  const pension = includePension && settings.pensionEmployeePct ? r2(gross * settings.pensionEmployeePct / 100) : 0
+  const amBase = gross - pension
+  const amBidrag = Math.floor(amBase * AM_BIDRAG_RATE)
+  const aSkat = Math.floor((amBase - amBidrag) * settings.traekprocent / 100)
+  return { pension, amBidrag, aSkat, net: r2(amBase - amBidrag - aSkat) }
 }

@@ -64,6 +64,9 @@ export interface Bonus {
   budgetMode: BudgetMode | null
   currencyCode: string | null
   rateUsed: string | null
+  /** CALCULATED from the tax card, otherwise typed */
+  deductionsSource: string | null
+  includePension: boolean
   createdAt: string
 }
 
@@ -113,7 +116,7 @@ export type Granularity = 'monthly' | 'quarterly' | 'yearly'
 export interface JobForm { name: string; employer: string; country: string; startDate: string; endDate: string }
 export interface SalaryForm { grossAmount: string; netAmount: string; effectiveFrom: string; currencyCode: string }
 export interface OverrideForm { year: string; month: string; grossAmount: string; netAmount: string; note: string }
-export interface BonusForm { label: string; grossAmount: string; netAmount: string; paymentDate: string; includeInBudget: boolean; budgetMode: BudgetMode | ''; currencyCode: string }
+export interface BonusForm { label: string; grossAmount: string; netAmount: string; paymentDate: string; includeInBudget: boolean; budgetMode: BudgetMode | ''; currencyCode: string; typeNet: boolean; includePension: boolean }
 
 export interface TaxCardForm {
   effectiveFrom: string
