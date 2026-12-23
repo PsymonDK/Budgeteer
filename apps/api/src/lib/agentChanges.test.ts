@@ -30,6 +30,12 @@ describe('payslip figures', () => {
     expect(payslipMismatch(3000, 18105, lines)).not.toBeNull()
   })
 
+  it('allows for reimbursements in the amount paid out', () => {
+    expect(payslipMismatch(30000, 18329, lines)).toContain('224.00 apart')
+    expect(payslipMismatch(30000, 18329, lines, 224)).toBeNull()
+    expect(payslipMismatch(30000, 18105, lines, 224)).toContain('plus reimbursements')
+  })
+
   it('expects AM-bidrag to be 8%, with or without the benefit in the base', () => {
     const withAm = (amount: number) => lines.map((l) => (l.type === 'am_bidrag' ? { ...l, amount } : l))
     expect(amBidragWarning(30000, withAm(2296))).toBeNull()
