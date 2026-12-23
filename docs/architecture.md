@@ -66,6 +66,7 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Zod** — runtime validation and shared types
 - **JWT + Refresh Tokens** — stateless auth
 - **node-cron** — scheduled jobs: budget-year lifecycle (daily 00:05, and at startup), expired refresh-token purge (daily 00:10), automatic transfer marking (daily 00:15, and at startup), reminder digests (every 15 minutes), notification delivery purge (daily 00:20), monthly transfer automation (1st of the month, 00:00), currency rate sync (daily 06:00)
+- **@modelcontextprotocol/server** — MCP endpoint for AI agents (`/mcp`)
 - **@anthropic-ai/sdk** — AI-assisted payslip parsing (optional; requires `ANTHROPIC_API_KEY`)
 - **Local OCR** — server-side receipt OCR uses Tesseract for images and Poppler `pdftoppm` for scanned PDFs inside the API container
 - **Local AI HTTP provider** — optional receipt cleanup and opt-in line categorization enhancement (requires `LOCAL_AI_BASE_URL` + `LOCAL_AI_MODEL`; categorization also requires `RECEIPT_AI_CATEGORIZE=true`; receipt data must not be sent to hosted AI services)
@@ -76,7 +77,7 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Versioning** — the product version is the `version` in the repo-root `package.json`; the API's `/health` and the web footer read it. Bump it (and the `CHANGELOG.md` heading) when releasing.
 
 ### Runtime Configuration
-- **API rate limiting** — Fastify global rate limiting is enabled by default and controlled by `API_RATE_LIMIT_ENABLED`, `API_RATE_LIMIT_MAX`, and `API_RATE_LIMIT_WINDOW` (default 1000 requests per 15 minutes). It counts per signed-in user, and per address without a valid token; login and refresh have their own lower per-address limits. The Docker development stack sets `API_RATE_LIMIT_ENABLED=false` because local browser traffic can produce many same-origin API calls through one proxy/client address.
+- **API rate limiting** — Fastify global rate limiting is enabled by default and controlled by `API_RATE_LIMIT_ENABLED`, `API_RATE_LIMIT_MAX`, and `API_RATE_LIMIT_WINDOW` (default 1000 requests per 15 minutes). It counts per signed-in user, and per address for access tokens and without a session; login and refresh have their own lower per-address limits. The Docker development stack sets `API_RATE_LIMIT_ENABLED=false` because local browser traffic can produce many same-origin API calls through one proxy/client address.
 - **Container schema sync** — the API entrypoint uses `SCHEMA_SYNC_MODE` on startup. `push` runs non-destructive Prisma schema sync, `migrate` runs committed migrations (the image ships `prisma/migrations`), `skip` leaves the database untouched, and `force-push` is the explicit opt-in for Prisma `--accept-data-loss`. Because `db push` skips the SQL in migrations, `push` and `force-push` first run `docker/db-push-prepare.sql` (via `prisma db execute`). It repeats the data steps of migrations that move data out of a column before dropping it, each guarded so it only runs while needed. A migration that drops or transforms a column holding user data must add its data step there, or push installs will stop at startup (push) or lose the data (force-push). The Docker image runs the precompiled seed script at startup instead of keeping `ts-node` and TypeScript in the runtime layer.
 - **Migration history** — `prisma/migrations/` starts from a single `20260928000000_baseline` migration generated from the full schema (earlier incremental migrations could not build a fresh database). CI applies all migrations to an empty Postgres and fails if they drift from `schema.prisma`. An existing database that was kept in sync with `push` can switch to `migrate` by marking the baseline as applied once: `npx prisma migrate resolve --applied 20260928000000_baseline`.
 - **Client IP / proxies** — Fastify trusts `X-Forwarded-For` from `TRUST_PROXY` (default `loopback,uniquelocal`: loopback and private networks, i.e. the nginx container and any LAN reverse proxy in front of it). nginx forwards `X-Forwarded-For`/`X-Real-IP`, so rate limits apply per real client instead of to the whole instance. Clients on private networks can set the header themselves; set `TRUST_PROXY` to the proxy's exact address (or `false`) to rule that out.
@@ -117,6 +118,9 @@ budgeteer/
 
 **users** — system accounts
 - id, email, name, passwordHash, role (`SYSTEM_ADMIN` | `BOOKKEEPER` | `USER`), isActive, isProxy, mustChangePassword, avatarUrl, failedLoginAttempts, lockedUntil, sessionsValidAfter
+
+**api_tokens** — access tokens for scripts and AI agents (see [Access tokens and MCP](#access-tokens-and-mcp))
+- userId, name, tokenHash (SHA-256, unique), hint (first characters), scope (`READ`), expiresAt (nullable; null = never), lastUsedAt (nullable), revokedAt (nullable)
 
 **user_preferences** — per-user settings (1:1 with user)
 - userId, defaultHouseholdId, preferredCurrency, notifyOverAllocation, notifyExpensesExceedIncome, notifyNoSavings, notifyUncategorised, showDashboardSparklines
@@ -500,6 +504,10 @@ GET    /users/me/income/trend
 GET    /users/me/income/sankey
 GET    /users/me/dashboard
 
+GET    /users/me/api-tokens                          # session only; tokens that aren't revoked, with isExpired
+POST   /users/me/api-tokens                          # session only; { name, expiresInDays: number | null, currentPassword } — returns the token once
+DELETE /users/me/api-tokens/:tokenId                 # session only; revokes it
+
 GET    /users/me/accounts
 POST   /users/me/accounts
 PUT    /users/me/accounts/:id
@@ -639,6 +647,8 @@ GET    /admin/automations/:id/runs                     # admin only
 POST   /admin/automations/:id/trigger                  # admin only
 POST   /admin/automations/trigger-all                  # admin only
 
+POST   /mcp                                            # access token only; Model Context Protocol (Streamable HTTP)
+
 GET    /health
 GET    /config
 ```
@@ -657,3 +667,15 @@ GET    /config
 - Account locked after 10 failed login attempts for 15 minutes
 - First login (and admin-triggered reset) forces password change
 - Proxy accounts (`isProxy = true`) cannot log in directly — used for income entry on behalf of others
+
+---
+
+## Access tokens and MCP
+
+- A user creates access tokens under Profile → Access (`apps/api/src/lib/apiTokens.ts`). A token is `bgt_` plus 256 random bits; only its SHA-256 is stored. Creating one needs the current password
+- It is sent as `Authorization: Bearer bgt_…`, like a session's JWT. `authenticate` accepts it for `GET` requests only, except the routes in `SESSION_ONLY_ROUTES` (user list, own account, tokens, notification settings). `requireAdmin` never accepts one
+- A token acts as its user with the role `USER`, whatever role the user has, so an administrator's token only reaches households they are a member of
+- `revokeAllSessions` (password change or reset, role change, deactivation) revokes the user's tokens too
+- `/mcp` (`routes/mcp.ts`, tools in `lib/mcpServer.ts`) serves the Model Context Protocol over Streamable HTTP without keeping sessions. In Docker it is `/api/mcp` on the web port; nginx answers 404 under `/.well-known/` so clients looking for OAuth details don't get the app's HTML
+- Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
+- `scope` only has `READ`. Tools that change data need a new scope, allowed route by route in `apiTokenDenial`

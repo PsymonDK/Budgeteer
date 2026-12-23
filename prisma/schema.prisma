@@ -115,6 +115,11 @@ enum PaymentMethod {
   MANUAL
 }
 
+// What an access token may do. Only reading for now; a scope for changes gets its own value.
+enum ApiTokenScope {
+  READ
+}
+
 enum ReceiptStatus {
   DRAFT
   CONFIRMED
@@ -155,6 +160,7 @@ model User {
   refreshTokens             RefreshToken[]
   notificationDeliveries    NotificationDelivery[]
   reminderActionTokens      ReminderActionToken[]
+  apiTokens                 ApiToken[]
   createdCategories         Category[]
   preferences               UserPreferences?
   ownedExpenses             Expense[]              @relation("OwnedExpenses")
@@ -665,6 +671,26 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@index([parentId])
+}
+
+// Access token for a script or an AI agent (see lib/apiTokens.ts). Acts as its user, within its scope.
+model ApiToken {
+  id         String        @id @default(cuid())
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  name       String
+  // SHA-256 of the token; the token itself is only shown when it's created
+  tokenHash  String        @unique
+  // Its first characters, to recognise it in the list
+  hint       String
+  scope      ApiTokenScope @default(READ)
+  // Null: works until it's revoked
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([userId])
 }
 
 model Automation {

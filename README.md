@@ -17,6 +17,7 @@
 - **Year-over-year comparison** — side-by-side view of any two budget years or simulations
 - **Multi-currency** — exchange rates synced daily from Danmarks Nationalbank; historical expenses lock their rate
 - **Personal income management** — track jobs, salary history, monthly overrides, bonuses, and payslip import (CSV template or AI-assisted)
+- **AI agents** — let an agent such as Claude Code read your budget over MCP with a read-only access token
 - **Admin panel** — manage users, households, currencies, and categories
 
 ---
@@ -128,6 +129,22 @@ Where the browser supports it, Budgeteer offers the install itself: an **Install
 The installed app is the same web app: it updates with every deploy and needs a connection to your server. Without one it shows an offline page; no budget data is stored on the device.
 
 See [deploy/README.md](deploy/README.md) for backup/restore instructions.
+
+### AI agents and scripts
+
+An AI agent can read your budget through the Model Context Protocol (MCP). Under **Profile → Access**, create a token; the app then shows the command for Claude Code and the address for other agents:
+
+```bash
+claude mcp add --scope user --transport http budgeteer http://192.168.1.10:7272/api/mcp --header "Authorization: Bearer bgt_..."
+```
+
+- Tokens are read-only and act as the user who made them, in that user's households only. They never have administrator rights.
+- The agent has to reach your server. On your own devices that works over the home network, Tailscale or a VPN. Cloud chats connect from their provider's servers and would need a public HTTPS address; opening Budgeteer to the internet for that isn't recommended.
+- What an agent reads is sent to its AI provider, unless the model runs on your own hardware.
+- On plain HTTP the token travels unencrypted, so use HTTPS, Tailscale or a VPN outside your home network.
+- Changing your password revokes all your tokens.
+
+Scripts can use the same token on the API's `GET` routes, for example `curl -H "Authorization: Bearer bgt_..." http://192.168.1.10:7272/api/me/summary`. The routes are listed in [docs/architecture.md](docs/architecture.md#api-structure).
 
 ### AI payslip parsing
 

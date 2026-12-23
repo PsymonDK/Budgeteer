@@ -1,0 +1,71 @@
+// Access tokens a user makes for a script or an AI agent. Only a token's SHA-256 is stored.
+// A token acts as its user, but as an ordinary member (never an administrator) and only within
+// its scope. See authenticate() for where they're accepted.
+import crypto from 'crypto'
+import type { ApiTokenScope } from '@prisma/client'
+import { prisma } from './prisma'
+import { hashToken } from './sessions'
+
+/** Tells an access token from a session's JWT, and makes a leaked one easy to search for */
+const PREFIX = 'bgt_'
+const HINT_LENGTH = PREFIX.length + 4
+
+/** How often "last used" is written, so an agent's burst of requests is one update */
+const LAST_USED_INTERVAL_MS = 60_000
+
+export interface ApiTokenIdentity {
+  id: string
+  userId: string
+  email: string
+  name: string
+  scope: ApiTokenScope
+}
+
+export const isApiToken = (token: string) => token.startsWith(PREFIX)
+
+/** A new random token (256 bits) with what is stored of it. */
+export function newApiToken(): { token: string; tokenHash: string; hint: string } {
+  const token = PREFIX + crypto.randomBytes(32).toString('base64url')
+  return { token, tokenHash: hashToken(token), hint: token.slice(0, HINT_LENGTH) }
+}
+
+/** Whether a stored token still works. */
+export function isUsable(row: { expiresAt: Date | null; revokedAt: Date | null }, now: Date): boolean {
+  return !row.revokedAt && (!row.expiresAt || row.expiresAt.getTime() > now.getTime())
+}
+
+// Readable in the app, but not for a script or agent: other users, and account and
+// notification settings (a webhook address can be a secret in itself)
+const SESSION_ONLY_ROUTES = new Set([
+  '/users',
+  '/users/me',
+  '/users/me/api-tokens',
+  '/me/notification-settings',
+  '/households/:id/notification-settings',
+])
+
+/** Why a (read-only) token can't make this request, or null when it can. */
+export function apiTokenDenial(method: string, routeUrl: string | undefined): { error: string; code: string } | null {
+  if (method !== 'GET' && method !== 'HEAD') {
+    return { error: 'This access token is read-only', code: 'API_TOKEN_READ_ONLY' }
+  }
+  if (!routeUrl || SESSION_ONLY_ROUTES.has(routeUrl)) {
+    return { error: 'Access tokens cannot be used here', code: 'API_TOKEN_NOT_ALLOWED' }
+  }
+  return null
+}
+
+/** The token's identity, or null when it's unknown, expired or revoked, or its user can't sign in. */
+export async function findApiToken(token: string, now: Date = new Date()): Promise<ApiTokenIdentity | null> {
+  const row = await prisma.apiToken.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { user: { select: { email: true, isActive: true, isProxy: true, mustChangePassword: true } } },
+  })
+  if (!row || !isUsable(row, now)) return null
+  if (!row.user.isActive || row.user.isProxy || row.user.mustChangePassword) return null
+
+  if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > LAST_USED_INTERVAL_MS) {
+    await prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: now } })
+  }
+  return { id: row.id, userId: row.userId, email: row.user.email, name: row.name, scope: row.scope }
+}

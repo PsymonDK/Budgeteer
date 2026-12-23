@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { issuedBeforeRevocation } from '../lib/sessions'
+import { apiTokenDenial, findApiToken, isApiToken, type ApiTokenIdentity } from '../lib/apiTokens'
 
 // Augment @fastify/jwt so request.user is typed throughout the API
 declare module '@fastify/jwt' {
@@ -16,6 +17,13 @@ declare module '@fastify/jwt' {
       role: 'SYSTEM_ADMIN' | 'BOOKKEEPER' | 'USER'
       iat?: number
     }
+  }
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Set when the caller used an access token (a script or AI agent) instead of a session */
+    apiToken?: ApiTokenIdentity
   }
 }
 
@@ -47,10 +55,37 @@ async function verifyUserExists(request: FastifyRequest, reply: FastifyReply): P
   return true
 }
 
+function bearerToken(request: FastifyRequest): string | undefined {
+  return /^Bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1]
+}
+
+/**
+ * Signs the request in with an access token. The token acts as its user but always as an
+ * ordinary member, so one made by an administrator doesn't open other households.
+ */
+async function acceptApiToken(request: FastifyRequest, reply: FastifyReply, token: string): Promise<boolean> {
+  const found = await findApiToken(token)
+  if (!found) {
+    reply.status(401).send({ error: 'This access token is not valid. It may have expired or been revoked.', code: 'INVALID_API_TOKEN' })
+    return false
+  }
+  request.user = { sub: found.userId, email: found.email, role: 'USER' }
+  request.apiToken = found
+  return true
+}
+
+/** Accepts a signed-in user, or an access token on the routes its scope covers. */
 export async function authenticate(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
+  const token = bearerToken(request)
+  if (token && isApiToken(token)) {
+    if (!(await acceptApiToken(request, reply, token))) return
+    const denial = apiTokenDenial(request.method, request.routeOptions.url)
+    if (denial) return reply.status(403).send(denial)
+    return
+  }
   try {
     await request.jwtVerify()
   } catch (_err) {
@@ -59,10 +94,23 @@ export async function authenticate(
   await verifyUserExists(request, reply)
 }
 
+/** Accepts only an access token, for the MCP endpoint. Each tool's own requests are then checked by `authenticate`. */
+export async function requireApiToken(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  const token = bearerToken(request)
+  if (!token || !isApiToken(token)) {
+    return reply.status(401).send({ error: 'Send an access token from your profile page as "Authorization: Bearer …"', code: 'API_TOKEN_REQUIRED' })
+  }
+  await acceptApiToken(request, reply, token)
+}
+
 export async function requireAdmin(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
+  // An access token isn't a JWT, so it's refused here: admin routes need a session
   try {
     await request.jwtVerify()
   } catch (_err) {

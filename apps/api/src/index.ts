@@ -35,6 +35,8 @@ import { notificationSettingsRoutes } from './routes/notificationSettings'
 import { reminderActionRoutes } from './routes/reminderActions'
 import { purgeActionTokens } from './lib/reminderActions'
 import { purgeNotificationDeliveries, runReminderDigests } from './lib/reminderDigests'
+import { apiTokenRoutes } from './routes/apiTokens'
+import { mcpRoutes } from './routes/mcp'
 import { trashRoutes } from './routes/trash'
 import { syncRates, BASE_CURRENCY } from './lib/currency'
 import { runAllEnabledAutomations } from './lib/automations'
@@ -97,7 +99,8 @@ if (rateLimitEnabled) {
     max: Number.isFinite(rateLimitMax) && rateLimitMax > 0 ? rateLimitMax : DEFAULT_RATE_LIMIT_MAX,
     timeWindow: rateLimitWindow,
     // Per signed-in user, so a household behind one address doesn't share a limit.
-    // Requests without a valid token count per address (login and refresh always do).
+    // Requests without a valid session count per address (login and refresh always do), and so
+    // do scripts and agents with an access token.
     keyGenerator: (request) => {
       const token = request.headers.authorization?.replace(/^Bearer /, '')
       if (!token) return request.ip
@@ -148,6 +151,8 @@ app.register(automationRoutes)
 app.register(payslipRoutes)
 app.register(receiptRoutes)
 app.register(receiptTrainingRoutes)
+app.register(apiTokenRoutes)
+app.register(mcpRoutes, { version: VERSION })
 
 // Health check
 app.get('/health', async () => {
