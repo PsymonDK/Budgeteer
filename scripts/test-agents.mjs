@@ -110,13 +110,14 @@ function connect(token) {
 // ── Cleaning up ───────────────────────────────────────────────────────────────
 
 /** Removes, for good, the rows this test made, its sign-in included. The app keeps jobs, income and the log of agent changes. */
-function removeFromDatabase(refreshTokenHash) {
+function removeFromDatabase(refreshToken) {
+  assert.match(refreshToken, /^[\w.-]*$/)
   const jobs = `(SELECT j.id FROM "Job" j JOIN "User" u ON u.id = j."userId" WHERE j.name = '${MARK}' AND u.email = '${USER}')`
   const sql = `BEGIN;
     ${['Bonus', 'MonthlyIncomeOverride', 'SalaryRecord', 'TaxCardSettings', 'HouseholdIncomeAllocation'].map((t) => `DELETE FROM "${t}" WHERE "jobId" IN ${jobs};`).join('\n')}
     DELETE FROM "Job" WHERE id IN ${jobs};
     DELETE FROM "ApiToken" t USING "User" u WHERE u.id = t."userId" AND u.email = '${USER}' AND t.name = '${MARK}';
-    DELETE FROM "RefreshToken" WHERE token = '${refreshTokenHash}';
+    DELETE FROM "RefreshToken" WHERE token = encode(sha256('${refreshToken}'), 'hex');
     COMMIT;`
   const { status, stderr, error } = spawnSync(
     'docker', ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'budgeteer', '-d', 'budgeteer', '-q', '-v', 'ON_ERROR_STOP=1'],
@@ -136,8 +137,7 @@ async function cleanUp({ session, cookie }, { signOut }) {
   }
   if (signOut && !DB_CONTAINER) await send('POST', '/auth/logout', null, undefined, { cookie })
   if (DB_CONTAINER) {
-    const refreshToken = decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1))
-    removeFromDatabase(signOut ? crypto.createHash('sha256').update(refreshToken).digest('hex') : '')
+    removeFromDatabase(signOut ? decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)) : '')
   }
 }
 
