@@ -181,7 +181,7 @@ export function createBudgeteerMcpServer({ get, userId, version }: { get: ApiGet
 
   readTool('get_monthly_obligations', {
     title: 'Monthly obligations',
-    description: "What each member puts into each account this month to cover the household's expenses and savings, under the household's budget model. Other years than the active one show an average month.",
+    description: "What each member puts into each account this month to cover the household's expenses and savings, under the household's budget model. Other years than the active one show an average month. monthlyTotal is what a member owes; transferShare is only their part of the transfer shown in the app, which can be lower or higher when it was already paid or planned earlier.",
     inputSchema: z.object({ householdId, budgetYearId }),
   }, async (args) => read(`/budget-years/${await resolveBudgetYear(args.budgetYearId, args.householdId)}/transfers/breakdown`))
 
