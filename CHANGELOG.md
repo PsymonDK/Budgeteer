@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-23 — Forecast, calculated bonuses and year-end fixes
+
 ### Added
 - **Net amount of a bonus is calculated (#303)** — for a job with a Danish tax card, enter the gross amount and the net follows: 8% AM-bidrag, then the tax card's percentage. The personal deduction and ATP aren't used, as the month's salary already uses them. Tick "Include pension" if pension is taken from the bonus. "Enter the net amount myself" keeps an amount you type, for example from a payslip. Calculated bonuses are updated when the tax card changes. Bonuses you already have keep their net amount; edit one and untick "Enter the net amount myself" to have it calculated.
 - **Missing next year's budget (#287)** — in December the household dashboard says so when there is no budget for next year yet, with a link to Budget years. After New Year it explains what's missing instead of only "No active budget year".
