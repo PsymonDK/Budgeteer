@@ -37,7 +37,7 @@ export function IncomePage() {
   const jobEditor = useJobEditor(targetUserId)
   const salaryEditor = useSalaryEditor(jobs, taxCards, baseCurrency, targetUserId)
   const overrideEditor = useOverrideEditor(jobs, taxCards, targetUserId)
-  const bonusEditor = useBonusEditor(baseCurrency, targetUserId)
+  const bonusEditor = useBonusEditor(jobs, taxCards, baseCurrency, targetUserId)
   const allocations = useAllocationEditor()
   const taxCardEditor = useTaxCardEditor()
   const payslipImport = usePayslipImport()

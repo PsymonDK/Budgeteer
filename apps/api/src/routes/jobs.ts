@@ -9,7 +9,7 @@ import { getLatestRate, BASE_CURRENCY } from '../lib/currency'
 import { assertHouseholdAccess, getActiveMembership } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
 import { calcDanishDeductions, PayslipLine } from '../lib/taxCalcDK'
-import { buildIncomeHistory, currentAndNextSalary, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
+import { bonusNetFromTaxCard, buildIncomeHistory, currentAndNextSalary, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct } from '../lib/incomeShare'
 
@@ -115,10 +115,12 @@ const UpdateTaxCardSchema = CreateTaxCardSchema.partial().refine(
   { message: 'At least one field is required' }
 )
 
-const CreateBonusSchema = z.object({
+export const CreateBonusSchema = z.object({
   label: z.string().min(1).max(200),
   grossAmount: z.number().positive(),
-  netAmount: z.number().positive(),
+  // Typed net. Null or left out: calculated from the tax card
+  netAmount: z.number().positive().nullable().optional(),
+  includePension: z.boolean().optional(),
   paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   includeInBudget: z.boolean(),
   budgetMode: z.enum(['ONE_OFF', 'SPREAD_ANNUALLY']).optional(),
@@ -129,6 +131,11 @@ const UpdateBonusSchema = CreateBonusSchema.partial().refine(
   (d) => Object.keys(d).length > 0,
   { message: 'At least one field is required' }
 )
+
+const BONUS_NET_REQUIRED_ERROR = {
+  error: 'Enter the net amount: this job has no Danish tax card in effect on the payment date to calculate it from.',
+  code: 'BONUS_NET_REQUIRED',
+}
 
 const AllocationSchema = z.object({
   allocationPct: z.number().min(0).max(100),
@@ -224,8 +231,9 @@ async function resolveDeductions(
 
 /**
  * Recalculate payslip deductions for all non-MANUAL salary records and
- * monthly overrides belonging to a job.  Called after a tax card is
- * created or updated so stored net pay stays in sync.
+ * monthly overrides belonging to a job, and the net of its CALCULATED
+ * bonuses.  Called after a tax card is created or updated so stored net
+ * pay stays in sync.
  *
  * Records with deductionsSource = 'MANUAL' are never touched.
  * For each record the applicable tax card is the most recent one whose
@@ -277,6 +285,13 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
         deductionsSource: 'CALCULATED',
       },
     })
+  }
+
+  // Unlike salaries, a bonus without a source was typed by hand, so it's left alone
+  const bonuses = await prisma.bonus.findMany({ where: { jobId, deductionsSource: 'CALCULATED' } })
+  for (const bonus of bonuses) {
+    const net = bonusNetFromTaxCard(jobCountry, taxCards, toNum(bonus.grossAmount), bonus.paymentDate, bonus.includePension)
+    if (net) await prisma.bonus.update({ where: { id: bonus.id }, data: { netAmount: net } })
   }
 }
 
@@ -763,19 +778,26 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const { label, grossAmount, netAmount, paymentDate, includeInBudget, budgetMode, currencyCode } = result.data
+    const { label, grossAmount, netAmount: typedNet, includePension = false, paymentDate, includeInBudget, budgetMode, currencyCode } = result.data
     const bonusCurrency = currencyCode && currencyCode !== BASE_CURRENCY ? currencyCode : null
     const bonusRate = bonusCurrency ? await getLatestRate(bonusCurrency) : null
     if (bonusCurrency && bonusRate === null) {
       return reply.status(400).send({ error: `No exchange rate found for ${bonusCurrency}` })
     }
 
+    const net = typedNet != null
+      ? new Decimal(typedNet)
+      : bonusNetFromTaxCard(job.country, await prisma.taxCardSettings.findMany({ where: { jobId } }), grossAmount, new Date(paymentDate), includePension)
+    if (!net) return reply.status(400).send(BONUS_NET_REQUIRED_ERROR)
+
     const bonus = await prisma.bonus.create({
       data: {
         jobId,
         label,
         grossAmount: new Decimal(grossAmount),
-        netAmount: new Decimal(netAmount),
+        netAmount: net,
+        deductionsSource: typedNet != null ? 'MANUAL' : 'CALCULATED',
+        includePension,
         paymentDate: new Date(paymentDate),
         includeInBudget,
         budgetMode: includeInBudget ? (budgetMode ?? null) : null,
@@ -818,12 +840,32 @@ export async function jobRoutes(fastify: FastifyInstance) {
       }
     }
 
+    // A typed net is kept as typed. Null asks for the calculation; a bonus that is
+    // already calculated follows changes to its gross, date or pension choice.
+    const includePension = data.includePension ?? existing.includePension
+    let net: Decimal | null = data.netAmount != null ? new Decimal(data.netAmount) : null
+    let deductionsSource = data.netAmount != null ? 'MANUAL' : existing.deductionsSource
+    if (data.netAmount === null || (data.netAmount === undefined && existing.deductionsSource === 'CALCULATED')) {
+      net = bonusNetFromTaxCard(
+        job.country,
+        await prisma.taxCardSettings.findMany({ where: { jobId } }),
+        data.grossAmount ?? toNum(existing.grossAmount),
+        data.paymentDate !== undefined ? new Date(data.paymentDate) : existing.paymentDate,
+        includePension,
+      )
+      if (net) deductionsSource = 'CALCULATED'
+      // Not asked for explicitly (e.g. only the label changes): keep the stored net
+      else if (data.netAmount === null) return reply.status(400).send(BONUS_NET_REQUIRED_ERROR)
+    }
+
     const updated = await prisma.bonus.update({
       where: { id: bonusId },
       data: {
         ...(data.label !== undefined && { label: data.label }),
         ...(data.grossAmount !== undefined && { grossAmount: new Decimal(data.grossAmount) }),
-        ...(data.netAmount !== undefined && { netAmount: new Decimal(data.netAmount) }),
+        ...(net && { netAmount: net }),
+        deductionsSource,
+        includePension,
         ...(data.paymentDate !== undefined && { paymentDate: new Date(data.paymentDate) }),
         includeInBudget: newInclude,
         budgetMode: newInclude ? (data.budgetMode ?? existing.budgetMode) : null,

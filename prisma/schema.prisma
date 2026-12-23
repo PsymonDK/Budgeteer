@@ -325,6 +325,10 @@ model Bonus {
   budgetMode       BudgetMode?
   currencyCode     String?
   rateUsed         Decimal?    @db.Decimal(18, 6)
+  // CALCULATED: net comes from the tax card. MANUAL or null (from before calculation existed): typed
+  deductionsSource String?
+  // Whether the tax card's employee pension percentage is taken from this bonus
+  includePension   Boolean     @default(false)
   // Soft delete (trash): hidden from normal queries, restorable
   deletedAt       DateTime?
   deletedByUserId String?

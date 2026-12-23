@@ -136,3 +136,25 @@ export function calcDanishDeductions(gross: number, settings: TaxCardInput): Ded
 
   return { lines, pensionEmployer, net, isApproximate: true }
 }
+
+/**
+ * Net amount of a bonus paid on top of a month's salary.
+ *
+ * The salary already uses the month's personfradrag, ATP and brutto items, so
+ * the whole bonus is taxed: AM-bidrag (8%), then the tax card's trækprocent.
+ * Not every bonus is pensionable, so the employee pension percentage is taken
+ * out first only when includePension is set.
+ */
+export function calcDanishBonusNet(
+  gross: number,
+  settings: Pick<TaxCardInput, 'traekprocent' | 'pensionEmployeePct'>,
+  includePension: boolean,
+): number {
+  const pension = includePension && settings.pensionEmployeePct
+    ? round2(gross * settings.pensionEmployeePct / 100)
+    : 0
+  const amBase = gross - pension
+  const amBidrag = Math.floor(amBase * AM_BIDRAG_RATE)
+  const aSkat = Math.floor((amBase - amBidrag) * settings.traekprocent / 100)
+  return round2(amBase - amBidrag - aSkat)
+}

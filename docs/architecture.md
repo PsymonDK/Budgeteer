@@ -148,7 +148,8 @@ budgeteer/
 - Takes precedence over the default salary record for that month
 
 **bonuses** — additional payments on a job
-- jobId, label, grossAmount, netAmount, paymentDate, includeInBudget, budgetMode (`ONE_OFF` | `SPREAD_ANNUALLY`), currencyCode (nullable)
+- jobId, label, grossAmount, netAmount, paymentDate, includeInBudget, budgetMode (`ONE_OFF` | `SPREAD_ANNUALLY`), currencyCode (nullable), rateUsed (nullable)
+- deductionsSource (`CALCULATED` | `MANUAL`, nullable — null is a typed net from before calculation existed), includePension (default false)
 
 **tax_card_settings** — Danish tax card configuration per job
 - jobId, effectiveFrom, traekprocent, personfradragMonthly, municipality (nullable)
@@ -405,6 +406,8 @@ Optional AI enhancement may call only a local/self-hosted HTTP model endpoint co
 4. Net = gross − preAmTotal − amBidrag − aSkat
 
 Net pay typed without an effective tax card is stored as `MANUAL` and never recalculated. Records with no `deductionsSource` (from before it existed) are calculated from the tax card effective in the month.
+
+**Bonuses** come on top of a month's salary, which already uses the personfradrag, ATP and brutto items. The whole bonus is therefore taxed: 8% AM-bidrag, then the trækprocent of the tax card in effect on the payment date. The card's employee pension % is taken out first only when `includePension` is set. `POST`/`PUT /jobs/:id/bonuses` calculate the net when `netAmount` is null (or left out on create) and store it as `CALCULATED`; it is recalculated when the job's tax cards change. A `netAmount` in the request is stored as `MANUAL` and never recalculated. Without a Danish tax card on the payment date the net has to be sent (`BONUS_NET_REQUIRED`).
 
 The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-implemented in the frontend (`apps/web/src/lib/danishTaxPreview.ts`) for live preview before submission.
 
