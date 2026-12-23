@@ -11,6 +11,7 @@ import { MonthItemsPanel } from '../../components/MonthItemsPanel'
 import { useFmt, useBaseCurrency } from '../../hooks/useFmt'
 import { useTransfers, type BudgetTransfer } from '../../hooks/useTransfers'
 import { useTransferBreakdown } from '../../hooks/useTransferBreakdown'
+import { YEARS_AHEAD } from '../../lib/budgetYear'
 import { getApiError } from '../../lib/apiError'
 import { toLocalISODate, startOfLocalMonthISO } from '../../lib/dates'
 import { buildIncomeSankey, buildReceiptSankey } from './sankey'
@@ -24,7 +25,7 @@ import type { DashboardSummary, SavingsHistoryRow } from './types'
 import type { ReceiptSummaryPeriod } from '../../api/types'
 import { Page } from '../../components/Page'
 import { Widget, WidgetGrid } from '../../components/WidgetGrid'
-import { YearNote, YearPicker } from './YearPicker'
+import { YearNote, YearPicker, type YearPick } from './YearPicker'
 import { CalendarPlus, TriangleAlert, X } from 'lucide-react'
 
 interface ReceiptRange { period: ReceiptSummaryPeriod; start: string; end: string }
@@ -41,6 +42,10 @@ export function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { data: budgetYears = [] } = useBudgetYears(householdId)
   const pickedYearId = searchParams.get('budgetYearId')
+  const thisYear = new Date().getFullYear()
+  // A future year without a budget is picked by number, and projected from the current budget
+  const yearParam = Number(searchParams.get('year'))
+  const projectedYear = !pickedYearId && Number.isInteger(yearParam) && yearParam > thisYear && yearParam <= thisYear + YEARS_AHEAD ? yearParam : null
 
   // DASH-002: monthly vs actual charge toggle
   const [expenseView, setExpenseView] = useState<'monthly' | 'actual'>('monthly')
@@ -67,14 +72,18 @@ export function DashboardPage() {
   })
 
   const { data: summary, isLoading, isLoadingError } = useQuery<DashboardSummary>({
-    queryKey: pickedYearId ? qk.dashboardForYear(householdId, pickedYearId) : qk.dashboard(householdId),
+    queryKey: pickedYearId ? qk.dashboardForYear(householdId, pickedYearId)
+      : projectedYear ? qk.dashboardProjected(householdId, projectedYear)
+      : qk.dashboard(householdId),
     queryFn: async () =>
-      (await api.get<DashboardSummary>(`/households/${householdId}/summary`, { params: pickedYearId ? { budgetYearId: pickedYearId } : undefined })).data,
+      (await api.get<DashboardSummary>(`/households/${householdId}/summary`, {
+        params: { budgetYearId: pickedYearId ?? undefined, year: projectedYear ?? undefined },
+      })).data,
     enabled: !!householdId,
   })
 
   const shownYear = budgetYears.find((y) => y.id === (pickedYearId ?? summary?.budgetYear?.id))
-  const thisYear = new Date().getFullYear()
+  const basedOn = summary?.basedOn ?? null
   // The running budget has a transfer due and payments to tick off; other years show average months
   const isRunning = summary?.budgetYear?.status === 'ACTIVE'
   const isPlan = summary?.budgetYear?.status === 'FUTURE' || summary?.budgetYear?.status === 'SIMULATION'
@@ -88,8 +97,8 @@ export function DashboardPage() {
   const updateReceiptRange = (change: Partial<ReceiptRange>) =>
     setReceiptRange({ period: receiptPeriod, start: receiptStartDate, end: receiptEndDate, ...change })
 
-  function pickYear(budgetYearId: string | null) {
-    setSearchParams(budgetYearId ? { budgetYearId } : {})
+  function pickYear(pick: YearPick) {
+    setSearchParams(pick === null ? {} : 'year' in pick ? { year: String(pick.year) } : { budgetYearId: pick.budgetYearId })
     setReceiptRange(null)
     setExtraSavings(0)
     setDismissed(new Set())
@@ -100,8 +109,11 @@ export function DashboardPage() {
   const { data: receiptSummary } = useReceiptSummary(householdId, receiptPeriod, receiptStartDate, receiptEndDate, { enabled: receiptCustomRangeValid })
 
   const queryClient = useQueryClient()
-  const { data: transfers = [] } = useTransfers(summary?.budgetYear?.id)
-  const { data: transferBreakdown } = useTransferBreakdown(summary?.budgetYear?.id)
+  const { data: transfers = [] } = useTransfers(summary?.budgetYear?.id ?? undefined)
+  const { data: transferBreakdown } = useTransferBreakdown(
+    basedOn?.id ?? summary?.budgetYear?.id ?? undefined,
+    basedOn ? summary?.budgetYear?.year : undefined,
+  )
 
   const memberBreakdownMap = useMemo(
     () => new Map(transferBreakdown?.byMember.map((m) => [m.userId, m]) ?? []),
@@ -207,12 +219,12 @@ export function DashboardPage() {
   return (
     <Page template="dashboard">
 
-      <YearPicker householdId={householdId} years={budgetYears} shown={shownYear} onPick={pickYear} />
+      <YearPicker years={budgetYears} shown={shownYear} projectedYear={shownYear ? null : projectedYear} onPick={pickYear} />
 
       <h1 className="font-display text-3xl leading-tight mb-1">{household?.name ?? '…'}</h1>
       <p className="text-gray-400 text-sm mb-6">Dashboard</p>
 
-      {summary?.budgetYear && shownYear && <YearNote householdId={householdId} year={shownYear} allocationsFrom={summary.allocationsFrom} />}
+      {summary?.budgetYear && <YearNote householdId={householdId} year={summary.budgetYear} basedOn={basedOn} allocationsFrom={summary.allocationsFrom} />}
 
       {/* DASH-003: Warning banners */}
       {visibleWarnings.length > 0 && (
@@ -312,7 +324,7 @@ export function DashboardPage() {
             {previousYearPanel && <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>{previousYearPanel}</Widget>}
 
             {/* Pay/No-pay: per-item paid checklist for the month */}
-            {!isPlan && (
+            {!isPlan && summary.budgetYear.id && (
               <Widget span={{ 2: 2, 3: 3, 4: 2, 6: 3 }}>
                 <MonthItemsPanel key={summary.budgetYear.id} budgetYearId={summary.budgetYear.id} title={isRunning ? undefined : 'Paid by hand'} fmt={fmt} />
               </Widget>
@@ -324,7 +336,7 @@ export function DashboardPage() {
                 expenses={expenses}
                 expenseView={expenseView}
                 setExpenseView={setExpenseView}
-                expensesPath={`/households/${householdId}/expenses?budgetYearId=${summary.budgetYear.id}`}
+                expensesPath={`/households/${householdId}/expenses?budgetYearId=${basedOn?.id ?? summary.budgetYear.id}`}
                 fmt={fmt}
               />
             </Widget>

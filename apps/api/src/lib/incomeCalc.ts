@@ -145,10 +145,12 @@ export function pickBorrowedAllocationYear<T extends { id: string; year: number;
  * per-member and per-allocation breakdowns. Two queries regardless of the
  * number of allocations. A future year or simulation without allocations uses the
  * default year's (see pickBorrowedAllocationYear); `allocationsFrom` then names that year.
+ * `as` applies the budget year's allocations to another year (see lib/projectedYear.ts).
  */
 export async function calcIncomeForYearDetailed(
   budgetYearId: string,
   referenceDate: Date,
+  as?: { year: number; status: BudgetStatus },
 ): Promise<YearIncomeDetailed<JobWithIncomeData> & { allocationsFrom: { id: string; year: number } | null }> {
   const loadAllocations = (id: string) => prisma.householdIncomeAllocation.findMany({
     where: { budgetYearId: id },
@@ -165,7 +167,7 @@ export async function calcIncomeForYearDetailed(
 
   const income = aggregateAllocatedIncome(
     allocations.map((a) => ({ job: a.job, userId: a.job.userId, allocationPct: a.allocationPct })),
-    budgetYear,
+    as ?? budgetYear,
     yearMonthOfLocalDate(referenceDate),
   )
   return { ...income, allocationsFrom: lender && { id: lender.id, year: lender.year } }

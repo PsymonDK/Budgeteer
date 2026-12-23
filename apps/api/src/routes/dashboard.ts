@@ -12,6 +12,7 @@ import { computeIncomeShares, formatSharePct, splitByShares } from '../lib/incom
 import { loadMonthObligations } from '../lib/budgetTransfer'
 import { buildIncomeFlow } from '../lib/incomeFlow'
 import { findOpenPreviousYear, missingBudgetYear, paymentsOpen } from '../lib/yearEnd'
+import { calcProjectedIncome, findBudgetForFutureYear, isFutureYear } from '../lib/projectedYear'
 
 export async function dashboardRoutes(fastify: FastifyInstance) {
   // ── GET /me/summary ──────────────────────────────────────────────────────────
@@ -138,15 +139,24 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
   })
 
   // ── GET /households/:id/summary ─────────────────────────────────────────────
-  // Optional ?budgetYearId= to view any year (including retired) as read-only
+  // Optional ?budgetYearId= to view any year (including retired) as read-only, or ?year= for a
+  // future year that may not have a budget yet: it is then projected from the forecast's basis
   fastify.get('/households/:id/summary', { preHandler: authenticate }, async (request, reply) => {
     const { id: householdId } = request.params as { id: string }
-    const queryResult = z.object({ budgetYearId: z.cuid().optional() }).safeParse(request.query)
+    const queryResult = z.object({
+      budgetYearId: z.cuid().optional(),
+      year: z.coerce.number().int().min(2000).max(2100).optional(),
+    }).refine((q) => !(q.budgetYearId && q.year)).safeParse(request.query)
     if (!queryResult.success) return reply.status(400).send({ error: 'Invalid query parameters' })
-    const requestedYearId = queryResult.data.budgetYearId
+    const { budgetYearId: requestedYearId, year: futureYear } = queryResult.data
+    const isDefaultView = !requestedYearId && !futureYear
     const { sub: userId, role } = request.user
 
     if (!await assertHouseholdAccess(householdId, userId, role, reply)) return
+
+    if (futureYear && !isFutureYear(futureYear)) {
+      return reply.status(400).send({ error: 'Pick a year after the current one', code: 'FORECAST_YEAR_NOT_FUTURE' })
+    }
 
     // Get household + members
     const household = await prisma.household.findUnique({
@@ -162,11 +172,20 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
 
     // Resolve budget year — specific or default active/future
     let activeBudgetYear
+    // The budget a future year without one is projected from
+    let basedOn = null
     if (requestedYearId) {
       activeBudgetYear = await prisma.budgetYear.findFirst({
         where: { id: requestedYearId, householdId },
       })
       if (!activeBudgetYear) return reply.status(404).send({ error: 'Budget year not found' })
+    } else if (futureYear) {
+      const found = await findBudgetForFutureYear(householdId, futureYear)
+      if (!found) {
+        return reply.status(404).send({ error: 'This household has no budget year to forecast from', code: 'NO_BUDGET_YEAR' })
+      }
+      if (found.projected) basedOn = found.budget
+      activeBudgetYear = found.projected ? { ...found.budget, year: futureYear, status: 'FUTURE' as const } : found.budget
     } else {
       const defaultYears = await prisma.budgetYear.findMany({
         where: { householdId, status: { in: ['ACTIVE', 'FUTURE'] } },
@@ -177,7 +196,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
 
     // Around New Year: last year's budget while it has payments left to mark, and the budget
     // year that should exist by now but doesn't. Not part of a historical view.
-    const [previousYearOpen, regularYears] = requestedYearId ? [null, []] : await Promise.all([
+    const [previousYearOpen, regularYears] = !isDefaultView ? [null, []] : await Promise.all([
       findOpenPreviousYear(householdId),
       prisma.budgetYear.findMany({ where: { householdId, status: { not: 'SIMULATION' } }, select: { year: true, status: true } }),
     ])
@@ -186,6 +205,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     if (!activeBudgetYear) {
       return reply.send({
         budgetYear: null,
+        basedOn: null,
         allocationsFrom: null,
         ...yearEnd,
         income: { totalMonthly: '0.00', members: [] },
@@ -204,7 +224,9 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
 
     // ── Income ──────────────────────────────────────────────────────────────
     const referenceDate = getIncomeReferenceDate(activeBudgetYear.year, activeBudgetYear.status)
-    const incomeResult = await calcIncomeForYearDetailed(activeBudgetYear.id, referenceDate)
+    const incomeResult = basedOn
+      ? await calcProjectedIncome(basedOn, activeBudgetYear.year)
+      : await calcIncomeForYearDetailed(activeBudgetYear.id, referenceDate)
     const totalMonthlyIncome = incomeResult.totalMonthlyNet.toNumber()
     const memberGrossMap = new Map(incomeResult.members.map((m) => [m.userId, m.monthlyAllocatedGross]))
     const memberNetMap = new Map(incomeResult.members.map((m) => [m.userId, m.monthlyAllocatedNet]))
@@ -323,7 +345,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     })
 
     // ── Warnings (only relevant for active/future, not historical views) ──────
-    const unnamedSimulations = requestedYearId ? 0 : await prisma.budgetYear.count({
+    const unnamedSimulations = !isDefaultView ? 0 : await prisma.budgetYear.count({
       where: { householdId, status: 'SIMULATION', simulationName: null },
     })
     const warnings = {
@@ -333,12 +355,14 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     }
 
     return reply.send({
+      // A projected year has no budget, so no id
       budgetYear: {
-        id: activeBudgetYear.id,
+        id: basedOn ? null : activeBudgetYear.id,
         year: activeBudgetYear.year,
         status: activeBudgetYear.status,
-        paymentsOpen: paymentsOpen(activeBudgetYear, now),
+        paymentsOpen: !basedOn && paymentsOpen(activeBudgetYear, now),
       },
+      basedOn: basedOn && { id: basedOn.id, year: basedOn.year, status: basedOn.status, simulationName: basedOn.simulationName },
       // The year whose income allocations are used while a future year or simulation has none
       allocationsFrom: incomeResult.allocationsFrom,
       ...yearEnd,

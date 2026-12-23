@@ -433,7 +433,7 @@ The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-imple
 - Retired budget years are read-only, with one exception: payment status. Last calendar year's occurrences and transfers can be marked until 31 March (`paymentsOpen` in `lib/yearEnd.ts`), stay in reminders, and are listed on the household dashboard as "Still open from <year>" (`previousYearOpen` on the summary). Amounts, entries and income never change
 - `missingBudgetYear` on the summary flags a budget that should exist by now: next year's in December, or the current year's after New Year
 - Default household and user dashboards select the active regular budget year first; if no active year exists, they fall back to the earliest future regular year
-- The household dashboard's year badge is a picker (`pages/dashboard/YearPicker.tsx`); the picked year lives in the URL (`?budgetYearId=`), so opening the dashboard from the menu starts at the active year. Forward-looking amounts and Pay/No-pay obligations only describe the active budget's current month, so the summary and transfer breakdown show average months for every other year (`modelForYear`)
+- The household dashboard's year badge is a picker (`pages/dashboard/YearPicker.tsx`); the picked year lives in the URL (`?budgetYearId=`, or `?year=` for a future year without a budget), so opening the dashboard from the menu starts at the active year. A future year without a budget is projected from the budget the forecast would use, with income on 1 January of that year (`lib/projectedYear.ts`): the summary then has no `budgetYear.id` and names the budget in `basedOn`. Nothing is stored. Forward-looking amounts and Pay/No-pay obligations only describe the active budget's current month, so the summary and transfer breakdown show average months for every other year (`modelForYear`)
 - A FUTURE year or simulation without income allocations uses those of the household's default year (`pickBorrowedAllocationYear` in `lib/incomeCalc.ts`; `allocationsFrom` on the summary). An active or retired year only counts its own
 
 ---
@@ -547,7 +547,7 @@ PUT    /households/:id/members/:memberId
 DELETE /households/:id/members/:memberId
 GET    /households/:id/budget-years
 POST   /households/:id/budget-years
-GET    /households/:id/summary                          # totals, surplus, savingsRate, incomeSplit (% of income), flows, member splits
+GET    /households/:id/summary                          # ?budgetYearId= or ?year= (a future year, projected when it has no budget); totals, surplus, savingsRate, incomeSplit (% of income), flows, member splits
 GET    /households/:id/trash                            # trashed expenses and savings entries
 POST   /households/:id/trash/:kind/:itemId/restore      # kind = expense | savings (not in RETIRED years)
 GET    /households/:id/income-summary
@@ -599,7 +599,7 @@ GET    /budget-years/:id/accounts
 GET    /budget-years/:id/transfers
 PATCH  /budget-years/:id/transfers/:transferId/mark-paid
 PATCH  /budget-years/:id/transfers/:transferId/mark-pending
-GET    /budget-years/:id/transfers/breakdown
+GET    /budget-years/:id/transfers/breakdown            # ?forYear= projects this budget onto a future year
 GET    /budget-years/:id/occurrences?month=M             # any model: the month's manual items (default: current), overdue items from earlier months, totals, carriesOver, automaticCount (PAY_NO_PAY), manualEntryCount
 GET    /budget-years/:id/payments?month=M                # any model: the month's expense/savings payments with due day, payment method and occurrence status, sorted by day; manualCount, doneCount (paid or dismissed) and unpaid for manual items
 PATCH  /budget-years/:id/occurrences/:kind/:occurrenceId # kind = expense | savings; { status: PAID | PENDING } or { status: DISMISSED, reason: PAID_ELSEWHERE | SKIPPED }

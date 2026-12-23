@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Budget year picker on the household dashboard (#309)** — the year label at the top left of the household dashboard is now a picker. Choose a past or future year, or a simulation, to see the whole dashboard for it; the dashboard always opens on the active year. While next year has no budget, the picker offers its forecast instead. Years other than the active one show the transfer and each member's share for an average month, and a closed year's transfers can't be marked paid from there.
+- **Budget year picker on the household dashboard (#309)** — the year label at the top left of the household dashboard is now a picker. Choose a past or future year, or a simulation, to see the whole dashboard for it; the dashboard always opens on the active year. The coming five years can be picked before they have a budget (#312): the dashboard then shows the expenses and savings of the budget the Forecast page uses, with the income that applies on 1 January, and says so. No budget is created. Years other than the active one show the transfer and each member's share for an average month, and a closed year's transfers can't be marked paid from there.
 
 ### Changed
 - **Planned years without income allocations (#309)** — a future year or simulation that has no income allocations of its own, such as a year copied before 0.60.0, now uses the active year's, on the dashboard and in History, like the Forecast page already did. The dashboard says so. Allocate income again once the year is active: from then on it only counts its own allocations.

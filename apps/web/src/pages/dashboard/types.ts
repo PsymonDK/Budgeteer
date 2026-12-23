@@ -1,4 +1,4 @@
-import type { BudgetYearRef, Category } from '../../api/types'
+import type { BudgetYearRef, BudgetYearStatus, Category } from '../../api/types'
 
 // GET /households/:id/summary
 
@@ -55,8 +55,10 @@ export interface Warnings {
 }
 
 export interface DashboardSummary {
-  /** paymentsOpen: whether the year's transfers can still be marked paid */
-  budgetYear: (BudgetYearRef & { paymentsOpen: boolean }) | null
+  /** paymentsOpen: whether the year's transfers can still be marked paid. No id: a future year without a budget */
+  budgetYear: (Omit<BudgetYearRef, 'id'> & { id: string | null; paymentsOpen: boolean }) | null
+  /** The budget whose expenses and savings are shown for a future year without one */
+  basedOn: { id: string; year: number; status: BudgetYearStatus; simulationName: string | null } | null
   /** The year whose income allocations are used while a future year or simulation has none */
   allocationsFrom: { id: string; year: number } | null
   /** Last year's budget while it has payments left to mark (January to March) */

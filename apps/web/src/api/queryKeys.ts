@@ -46,6 +46,8 @@ export const qk = {
   categoriesAdmin: () => ['categories', 'admin'] as const,
   dashboard: (householdId: Id) => ['dashboard', householdId] as const,
   dashboardForYear: (householdId: Id, budgetYearId: Id) => ['dashboard', householdId, budgetYearId] as const,
+  /** A future year without a budget of its own. */
+  dashboardProjected: (householdId: Id, year: number) => ['dashboard', householdId, 'projected', year] as const,
   savingsHistory: (householdId: Id) => ['savings-history', householdId] as const,
   trends: (householdId: Id) => ['trends', householdId] as const,
   compare: (householdId: Id, yearIdA: string, yearIdB: string) => ['compare', householdId, yearIdA, yearIdB] as const,
@@ -76,7 +78,7 @@ export const qk = {
   /** Prefix of every transfers query (list and breakdown, all budget years). */
   transfersAll: () => ['transfers'] as const,
   transfers: (budgetYearId: Id) => ['transfers', budgetYearId] as const,
-  transferBreakdown: (budgetYearId: Id) => ['transfers', 'breakdown', budgetYearId] as const,
+  transferBreakdown: (budgetYearId: Id, forYear?: number) => ['transfers', 'breakdown', budgetYearId, forYear ?? null] as const,
   /** Prefix of every month's occurrences for a budget year. */
   occurrences: (budgetYearId: Id) => ['occurrences', budgetYearId] as const,
   occurrencesMonth: (budgetYearId: Id, month: number | 'current') => ['occurrences', budgetYearId, month] as const,

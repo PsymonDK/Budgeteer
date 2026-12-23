@@ -12,7 +12,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Page } from '../components/Page'
 import { useFmt } from '../hooks/useFmt'
 import { axisAmount, chartChrome, legendInOrder, personColor } from '../lib/charts'
-import { yearLabel } from '../lib/budgetYear'
+import { YEARS_AHEAD, yearLabel } from '../lib/budgetYear'
 import { apiErrorCode } from '../lib/apiError'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -65,7 +65,6 @@ interface Forecast {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const YEARS_AHEAD = 5
 
 const CHANGE_LABEL: Record<ChangeType, string> = {
   JOB_START: 'starts',

@@ -1,5 +1,8 @@
 // Display helpers for budget years (labels and status badge colours).
 
+/** How many years ahead the forecast and the dashboard's year picker go. */
+export const YEARS_AHEAD = 5
+
 /** Badge colour for a retired year (or any unknown status). */
 export const RETIRED_STATUS_CLASS = 'bg-transparent text-gray-400 ring-1 ring-inset ring-gray-700'
 /** Dimmer retired badge used in the budget-year and history lists. */
