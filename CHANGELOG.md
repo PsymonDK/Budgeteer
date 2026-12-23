@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Automatic test of agent access (#328)** — `npm run test:agents` uses a running copy of Budgeteer the way an AI agent does: it reads, proposes a change, saves it, checks the figures and undoes it, and tries misread payslips and changes that must be refused. It cleans up after itself and only runs on this computer. Every pull request is tested this way with made-up data.
+
 ## [0.63.0] - 2026-12-23 — AI agents can read and update your budget
 
 ### Added

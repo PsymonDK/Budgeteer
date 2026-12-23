@@ -15,7 +15,8 @@
     "db:seed": "npx ts-node prisma/seed.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:agents": "node scripts/test-agents.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.5",

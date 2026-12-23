@@ -19,7 +19,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/api/**/*.ts', 'prisma/**/*.ts', '*.ts'],
+    files: ['apps/api/**/*.ts', 'prisma/**/*.ts', 'scripts/**/*.mjs', '*.ts'],
     languageOptions: { globals: globals.node },
   },
   {

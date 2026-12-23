@@ -58,3 +58,17 @@ jobs:
 
       - name: Build
         run: npm run build && npm run build:seed
+
+      - name: Agent access, end to end
+        env:
+          JWT_SECRET: only-for-this-run
+          ADMIN_PASSWORD: only-for-this-run-1
+          SEED_DEMO_DATA: 'true'
+          API_RATE_LIMIT_ENABLED: 'false'
+          AGENT_TEST_URL: http://localhost:3001
+          AGENT_TEST_DISPOSABLE: 'true'
+        run: |
+          npm run db:seed
+          node apps/api/dist/index.js > api.log 2>&1 &
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3001/health
+          npm run test:agents || { tail -n 100 api.log; exit 1; }

@@ -79,6 +79,19 @@ npm run test        # Vitest (API)
 npm run build       # API and web production builds
 ```
 
+### Agent access
+
+`npm run test:agents` tests agent access end to end: it connects to a running Budgeteer over MCP, as an AI agent does, and reads, proposes, saves, checks and undoes made-up changes, misread payslips included. CI runs it on a fresh demo database. No AI model is involved, so it can't tell how well a model reads a payslip or whether it asks before saving.
+
+It signs in as the demo user `alice@demo.local` on this computer only. It works in a simulation and a job of its own, and removes them afterwards, also when a test fails. A run makes about 230 requests as an agent, so with the default rate limit four runs fit in 15 minutes.
+
+| Variable | Default | Description |
+|---|---|---|
+| `AGENT_TEST_URL` | `http://localhost:7373/api` | The API to test. Must be on this computer |
+| `AGENT_TEST_PASSWORD` | `demo1234` | Alice's password. Sign in once first: a demo user has to choose a new one |
+| `AGENT_TEST_DB_CONTAINER` | `budgeteer-test-postgres-1` for the default address | Postgres container in which the test job, tokens and log are deleted. Without it they stay behind |
+| `AGENT_TEST_DISPOSABLE` | `false` | `true` for a database you throw away: also tests in the active budget and against another user, and sets the demo passwords itself |
+
 For UI changes, also try the change in the browser. For schema changes, add a migration (`npm run db:migrate -- --name <change>`); CI applies all migrations to an empty database and fails if they don't match `schema.prisma`.
 
 Tests use [Vitest](https://vitest.dev/) and live next to the code (`apps/api/src/**/*.test.ts`). `cd apps/api && npm run test:watch` runs them in watch mode.

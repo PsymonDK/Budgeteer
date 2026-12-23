@@ -1,0 +1,524 @@
+// Tests agent access (MCP) end to end: connects to a running Budgeteer with an access token, as an
+// AI agent does, and reads, proposes, saves, checks and undoes made-up changes.
+//
+//   npm run test:agents
+//
+// It signs in as the demo user Alice, only on this computer, by default on the test copy at
+// http://localhost:7373. Expenses and savings go in a simulation and income in a job of its own, so
+// nobody's records are touched. All of it is removed afterwards, also when a test fails; if the run
+// is killed, the next one starts by removing what was left. See CONTRIBUTING.md for the settings.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import { test } from 'node:test'
+
+const TEST_COPY = 'http://localhost:7373/api'
+const BASE = (process.env.AGENT_TEST_URL || TEST_COPY).replace(/\/+$/, '')
+// Never configurable: a real install has no such user, so a wrong address can't do harm
+const USER = 'alice@demo.local'
+const OTHER_USER = 'carol@demo.local'
+let password = process.env.AGENT_TEST_PASSWORD || 'demo1234'
+/** A database made for this run and thrown away after it: also tests in the active budget, and cleans up less. */
+const DISPOSABLE = process.env.AGENT_TEST_DISPOSABLE === 'true'
+/** The Postgres container, to remove what the app itself never deletes. */
+const DB_CONTAINER = process.env.AGENT_TEST_DB_CONTAINER ?? (BASE === TEST_COPY ? 'budgeteer-test-postgres-1' : '')
+/** Name of everything the test creates, which is how it is found again. Also used in SQL: no quotes. */
+const MARK = 'Automatic agent test'
+
+const READ_TOOLS = [
+  'list_households', 'get_dashboard', 'list_expenses', 'list_savings', 'get_my_income',
+  'get_monthly_obligations', 'list_payments', 'get_forecast', 'compare_budget_years',
+]
+const CHANGE_TOOLS = [
+  'list_categories_and_accounts', 'prepare_expense', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
+  'prepare_bonus', 'prepare_removal', 'save_changes', 'list_recent_changes', 'undo_change',
+]
+
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
+  console.error(`Refusing to run against ${new URL(BASE).host}: this test only runs against a copy on this computer.`)
+  process.exit(1)
+}
+
+// ── Requests ──────────────────────────────────────────────────────────────────
+
+async function send(method, path, token, body, headers = {}) {
+  const response = await fetch(BASE + path, {
+    method,
+    redirect: 'error',
+    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { 'content-type': 'application/json' }), ...headers },
+    ...(body && { body: JSON.stringify(body) }),
+  })
+  const text = await response.text()
+  if (response.status === 429) throw new Error('Budgeteer is rate limiting: too many requests in a short time. Wait 15 minutes and run it again.')
+  return { status: response.status, text, cookies: response.headers.getSetCookie() }
+}
+
+/** A request the user's browser would make. Throws unless it succeeds. */
+async function app(session, method, path, body) {
+  const { status, text } = await send(method, path, session, body)
+  assert.ok(status < 400, `${method} ${path} answered ${status}: ${text}`)
+  return text ? JSON.parse(text) : null
+}
+
+/** The status and error of a request that is expected to be refused. */
+async function refusal(token, method, path, body = {}) {
+  const { status, text } = await send(method, path, token, body)
+  assert.ok(status >= 400, `${method} ${path} was allowed`)
+  return { status, ...JSON.parse(text) }
+}
+
+async function signIn(email, withPassword) {
+  const { status, text, cookies } = await send('POST', '/auth/login', null, { email, password: withPassword })
+  if (status !== 200) {
+    throw new Error(`Can't sign in as ${email} on ${BASE} (${status}). If the password was changed, pass it in AGENT_TEST_PASSWORD.`)
+  }
+  const { accessToken, user } = JSON.parse(text)
+  const cookie = cookies.find((c) => c.startsWith('budgeteer_refresh='))?.split(';')[0]
+  return { session: accessToken, cookie, mustChangePassword: user.mustChangePassword }
+}
+
+/** Speaks MCP with a token, as an agent's client does. */
+function connect(token) {
+  let id = 0
+  async function rpc(method, params) {
+    const { status, text } = await send('POST', '/mcp', token, { jsonrpc: '2.0', id: ++id, method, params }, { accept: 'application/json, text/event-stream' })
+    assert.equal(status, 200, `${method} answered ${status}: ${text}`)
+    const message = JSON.parse(text.startsWith('{') ? text : /^data: (.+)$/m.exec(text)[1])
+    assert.ok(message.result, `${method}: ${JSON.stringify(message.error)}`)
+    return message.result
+  }
+  const callTool = async (name, args = {}) => {
+    const { isError, content } = await rpc('tools/call', { name, arguments: args })
+    return { isError: isError === true, text: content[0].text }
+  }
+  return {
+    rpc,
+    async call(name, args) {
+      const { isError, text } = await callTool(name, args)
+      assert.ok(!isError, `${name} failed: ${text}`)
+      return JSON.parse(text)
+    },
+    /** The error a tool answers with. */
+    async refused(name, args) {
+      const { isError, text } = await callTool(name, args)
+      assert.ok(isError, `${name} was accepted: ${text}`)
+      return text
+    },
+  }
+}
+
+// ── Cleaning up ───────────────────────────────────────────────────────────────
+
+/** Removes, for good, the rows this test made, its sign-in included. The app keeps jobs, income and the log of agent changes. */
+function removeFromDatabase(refreshTokenHash) {
+  const jobs = `(SELECT j.id FROM "Job" j JOIN "User" u ON u.id = j."userId" WHERE j.name = '${MARK}' AND u.email = '${USER}')`
+  const sql = `BEGIN;
+    ${['Bonus', 'MonthlyIncomeOverride', 'SalaryRecord', 'TaxCardSettings', 'HouseholdIncomeAllocation'].map((t) => `DELETE FROM "${t}" WHERE "jobId" IN ${jobs};`).join('\n')}
+    DELETE FROM "Job" WHERE id IN ${jobs};
+    DELETE FROM "ApiToken" t USING "User" u WHERE u.id = t."userId" AND u.email = '${USER}' AND t.name = '${MARK}';
+    DELETE FROM "RefreshToken" WHERE token = '${refreshTokenHash}';
+    COMMIT;`
+  const { status, stderr, error } = spawnSync(
+    'docker', ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'budgeteer', '-d', 'budgeteer', '-q', '-v', 'ON_ERROR_STOP=1'],
+    { input: sql, encoding: 'utf8' },
+  )
+  if (status !== 0) throw new Error(`Could not clean up in the container ${DB_CONTAINER}: ${error?.message ?? stderr}`)
+}
+
+async function cleanUp({ session, cookie }, { signOut }) {
+  for (const household of await app(session, 'GET', '/households')) {
+    for (const year of await app(session, 'GET', `/households/${household.id}/budget-years`)) {
+      if (year.status === 'SIMULATION' && year.simulationName === MARK) await app(session, 'DELETE', `/households/${household.id}/budget-years/${year.id}`)
+    }
+  }
+  for (const token of await app(session, 'GET', '/users/me/api-tokens')) {
+    if (token.name === MARK) await app(session, 'DELETE', `/users/me/api-tokens/${token.id}`)
+  }
+  if (signOut && !DB_CONTAINER) await send('POST', '/auth/logout', null, undefined, { cookie })
+  if (DB_CONTAINER) {
+    const refreshToken = decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1))
+    removeFromDatabase(signOut ? crypto.createHash('sha256').update(refreshToken).digest('hex') : '')
+  }
+}
+
+/** Everything of the user's that the test could have changed, by where it was read. */
+async function readState(session) {
+  const state = {}
+  const read = async (path) => (state[path] = await app(session, 'GET', path))
+  const me = await app(session, 'GET', '/users/me')
+  for (const { id } of await read('/households')) {
+    for (const year of await read(`/households/${id}/budget-years`)) {
+      for (const part of ['expenses', 'savings', 'transfers']) await read(`/budget-years/${year.id}/${part}`)
+    }
+    await read(`/households/${id}/summary`)
+    await read(`/households/${id}/trash`)
+  }
+  for (const { id } of await read(`/users/${me.id}/jobs`)) {
+    for (const part of ['salary', 'overrides', 'bonuses', 'taxcard']) await read(`/jobs/${id}/${part}`)
+  }
+  await read(`/users/${me.id}/income/trash`)
+  await read('/users/me/agent-changes')
+  // When a token was last used changes while the user's own agent works
+  state.tokens = (await app(session, 'GET', '/users/me/api-tokens')).map(({ lastUsedAt: _lastUsedAt, ...token }) => token)
+  return state
+}
+
+// ── Figures ───────────────────────────────────────────────────────────────────
+
+const cents = (value) => Math.round(Number(value) * 100)
+const assertAmount = (actual, expected, what) => assert.equal(cents(actual) / 100, cents(expected) / 100, what)
+/** A value in the old and new values an agent shows the user. */
+const shown = (change, label, side = 'to') => change.changes.find((row) => row.label === label)?.[side]
+const warningsOf = (change) => change.warnings.join('\n')
+
+const now = new Date()
+const YEAR = now.getFullYear()
+const MONTH = now.getMonth() + 1
+const PERIOD = `${YEAR}-${String(MONTH).padStart(2, '0')}`
+
+// What an agent reads from this made-up payslip:
+//   Månedsløn 7.700,00   Fast tillæg 350,00   Fri telefon (værdi) 275,00   Pension 4 % -322,00
+//   ATP -99,00   AM-bidrag 8 % -632,00   A-skat -1.214,00   Kantine -150,00
+//   Overført til konto 5.633,00
+const LINES = {
+  phone: { label: 'Fri telefon (værdi)', amount: 275, type: 'benefit_in_kind' },
+  pension: { label: 'Pension 4 %', amount: 322, type: 'employee_pension' },
+  atp: { label: 'ATP', amount: 99, type: 'atp' },
+  amBidrag: { label: 'AM-bidrag 8 %', amount: 632, type: 'am_bidrag' },
+  aSkat: { label: 'A-skat', amount: 1214, type: 'a_skat' },
+  canteen: { label: 'Kantine', amount: 150, type: 'net_deduction' },
+}
+/** The payslip, with amounts read differently where given. */
+function payslip({ lines = {}, ...fields } = {}) {
+  return {
+    year: YEAR, month: MONTH, grossAmount: 8050, netAmount: 5633, currencyCode: 'DKK',
+    lines: Object.entries(LINES).map(([key, line]) => ({ ...line, amount: lines[key] ?? line.amount })),
+    ...fields,
+  }
+}
+
+// ── The tests ─────────────────────────────────────────────────────────────────
+
+test(`agent access on ${BASE}`, async (t) => {
+  let login = await signIn(USER, password)
+  if (login.mustChangePassword) {
+    assert.ok(DISPOSABLE, `Sign in once as ${USER} on ${BASE} and choose a password, then pass it in AGENT_TEST_PASSWORD.`)
+    login = await choosePassword(USER, login.session)
+  }
+  const { session } = login
+
+  try {
+    // What a run that was killed left behind
+    await cleanUp(login, { signOut: false })
+    const before = DISPOSABLE ? null : await readState(session)
+    await runTests(t, session)
+    await cleanUp(login, { signOut: false })
+    await t.test('leaves everything as it was', { skip: DISPOSABLE && 'the database is thrown away' }, async () => {
+      assert.ok(DB_CONTAINER, 'Set AGENT_TEST_DB_CONTAINER, or the test job and its income stay in the database')
+      const after = await readState(session)
+      for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        assert.deepEqual(after[path], before[path], `${path} is different. Did someone else change something during the test?`)
+      }
+    })
+  } finally {
+    await cleanUp(login, { signOut: true })
+  }
+})
+
+/** A fresh demo user has to choose a password first. */
+async function choosePassword(email, session) {
+  const newPassword = `${crypto.randomBytes(12).toString('base64url')}a1`
+  await app(session, 'POST', '/users/me/change-password', { currentPassword: 'demo1234', newPassword })
+  if (email === USER) password = newPassword
+  return signIn(email, newPassword)
+}
+
+async function runTests(t, session) {
+  const newToken = async (scope) =>
+    (await app(session, 'POST', '/users/me/api-tokens', { name: MARK, scope, expiresInDays: 1, currentPassword: password })).token
+  const token = await newToken('WRITE')
+  const readOnlyToken = await newToken('READ')
+  const agent = connect(token)
+  const readOnlyAgent = connect(readOnlyToken)
+
+  const me = await app(session, 'GET', '/users/me')
+  const [household] = await agent.call('list_households')
+  const active = household.budgetYears.find((y) => y.status === 'ACTIVE')
+  assert.ok(active, 'The demo household has no active budget year')
+  const { id: simulation } = await app(session, 'POST', `/households/${household.id}/budget-years/${active.id}/copy`, { simulationName: MARK })
+  const { id: jobId } = await app(session, 'POST', `/users/${me.id}/jobs`, { name: MARK, employer: 'Made up', country: 'DK', startDate: `${YEAR - 1}-01-01` })
+
+  // The figures the app shows, read as the browser does: a run stays well within the rate limit for agents
+  const totals = async () => {
+    const { expenses, savings, surplus } = await app(session, 'GET', `/households/${household.id}/summary?budgetYearId=${simulation}`)
+    return { expenses: expenses.totalMonthly, savings: savings.totalMonthly, surplus }
+  }
+  const pay = async (period = PERIOD) => {
+    const { buckets: [month] } = await app(session, 'GET', `/users/${me.id}/income/history?from=${period}&to=${period}`)
+    return {
+      ...month.perJob.find((j) => j.jobId === jobId),
+      bonus: month.bonuses.find((b) => b.jobId === jobId)?.net ?? 0,
+    }
+  }
+
+  /** Saves a prepared change, and checks that it is what the user was shown. */
+  async function save(prepared) {
+    const [saved] = await agent.call('save_changes', { changeIds: [prepared.id] })
+    assert.ok(saved.saved, `not saved: ${saved.error}`)
+    assert.deepEqual(saved.changes, prepared.changes, 'what was saved is not what was shown')
+    return saved
+  }
+  /** Prepares, saves and undoes a change. `figures` must only differ in between, where `check` looks at them. */
+  async function roundTrip(tool, args, figures, check) {
+    const start = await figures()
+    const prepared = await agent.call(tool, args)
+    assert.equal(prepared.saved, false)
+    assert.deepEqual(await figures(), start, 'preparing changed the budget')
+    const saved = await save(prepared)
+    await check(await figures(), start, prepared)
+    await agent.call('undo_change', { changeId: saved.id })
+    assert.deepEqual(await figures(), start, 'the undo did not restore the budget')
+    return prepared
+  }
+
+  await t.test('connects, and is told to ask before saving', async () => {
+    const start = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'budgeteer-test', version: '1' } }
+    const names = async (client) => (await client.rpc('tools/list', {})).tools.map((tool) => tool.name).sort()
+    assert.match((await agent.rpc('initialize', start)).instructions, /save_changes only after the user said yes/)
+    assert.doesNotMatch((await readOnlyAgent.rpc('initialize', start)).instructions, /save_changes/)
+    // A new tool belongs in these lists and in a test below
+    assert.deepEqual(await names(agent), [...READ_TOOLS, ...CHANGE_TOOLS].sort())
+    assert.deepEqual(await names(readOnlyAgent), [...READ_TOOLS].sort())
+  })
+
+  await t.test('reads the same figures as the app', async () => {
+    const dashboard = await readOnlyAgent.call('get_dashboard')
+    const summary = await app(session, 'GET', `/households/${household.id}/summary`)
+    assert.equal(dashboard.budgetYear.id, active.id)
+    for (const part of ['income', 'expenses', 'savings']) assert.equal(dashboard[part].totalMonthly, summary[part].totalMonthly)
+    assert.equal(dashboard.surplus, summary.surplus)
+    assert.equal((await readOnlyAgent.call('list_expenses')).length, active.expenses)
+    assert.equal((await readOnlyAgent.call('list_savings')).length, active.savings)
+    const obligations = await readOnlyAgent.call('get_monthly_obligations')
+    assertAmount(obligations.monthlyTotal, obligations.byMember.reduce((sum, m) => sum + m.monthlyTotal, 0))
+    await readOnlyAgent.call('list_payments', { month: 1 })
+    await readOnlyAgent.call('get_forecast', { year: YEAR + 1 })
+    await readOnlyAgent.call('compare_budget_years', { a: active.id, b: simulation })
+  })
+
+  const { expenseCategories } = await agent.call('list_categories_and_accounts')
+  const categoryId = expenseCategories[0].id
+  const newExpense = { budgetYearId: simulation, label: 'Made-up insurance', amount: 1234.56, frequency: 'ANNUAL', categoryId }
+
+  await t.test('adds an expense, and undoes it', async () => {
+    const prepared = await roundTrip('prepare_expense', newExpense, totals, (after, start) => {
+      assertAmount(after.expenses, Number(start.expenses) + 102.88)
+      assertAmount(after.surplus, Number(start.surplus) - 102.88)
+    })
+    assert.equal(shown(prepared, 'Amount'), '1234.56')
+    assert.equal(shown(prepared, 'Monthly average'), '102.88')
+  })
+
+  await t.test('changes and removes an expense, and undoes both', async () => {
+    const { recordId } = await saveNew('prepare_expense', { ...newExpense, amount: 100, frequency: 'MONTHLY' })
+    const customSplits = household.members.slice(0, 2).map((m, i) => ({ userId: m.userId, pct: i === 0 ? 60 : 40 }))
+    const change = await roundTrip('prepare_expense', { id: recordId, amount: 150, ownership: 'CUSTOM', customSplits }, totals, (after, start) =>
+      assertAmount(after.expenses, Number(start.expenses) + 50))
+    assert.equal(shown(change, 'Amount', 'from'), '100.00')
+    assert.equal(shown(change, 'Amount'), '150.00')
+    await roundTrip('prepare_removal', { record: 'EXPENSE', id: recordId }, totals, (after, start) =>
+      assertAmount(after.expenses, Number(start.expenses) - 100))
+    assert.match(warningsOf(await agent.call('prepare_expense', { id: recordId, amount: 1000 })), /decimal separator/)
+    assert.match(warningsOf(await agent.call('prepare_expense', newExpense)), /already an entry called/)
+  })
+
+  await t.test('adds, changes and removes savings, and undoes it', async () => {
+    const entry = { budgetYearId: simulation, label: 'Made-up holiday fund', amount: 300, frequency: 'QUARTERLY' }
+    const bySavings = (difference) => (after, start) => assertAmount(after.savings, Number(start.savings) + difference)
+    await roundTrip('prepare_savings', entry, totals, bySavings(100))
+    const { recordId } = await saveNew('prepare_savings', entry)
+    await roundTrip('prepare_savings', { id: recordId, amount: 600 }, totals, bySavings(100))
+    await roundTrip('prepare_removal', { record: 'SAVINGS', id: recordId }, totals, bySavings(-100))
+  })
+
+  /** Saves a new record that stays, and returns its id as an agent finds it. */
+  async function saveNew(tool, args) {
+    const saved = await save(await agent.call(tool, args))
+    const list = tool === 'prepare_expense' ? 'list_expenses' : 'list_savings'
+    const record = (await agent.call(list, { budgetYearId: simulation })).find((r) => r.label === args.label)
+    assert.ok(record, `${args.label} is not in ${list}`)
+    return { ...saved, recordId: record.id }
+  }
+
+  await t.test('asks which job when there are more', async () => {
+    assert.match(await agent.refused('prepare_payslip', payslip()), /Pass jobId/)
+  })
+
+  await t.test('enters a salary', async () => {
+    const effectiveFrom = `${YEAR - 1}-01-01`
+    assert.match(await agent.refused('prepare_salary', { jobId, effectiveFrom, grossAmount: 7700, currencyCode: 'DKK' }), /Pass netAmount/)
+    await save(await agent.call('prepare_salary', { jobId, effectiveFrom, grossAmount: 7700, netAmount: 5500, currencyCode: 'DKK' }))
+    assertAmount((await pay()).net, 5500)
+    await roundTrip('prepare_salary', { jobId, effectiveFrom: `${PERIOD}-01`, grossAmount: 8000, netAmount: 5700, currencyCode: 'DKK' }, pay, (after) =>
+      assertAmount(after.net, 5700))
+  })
+
+  await t.test('enters, replaces and removes a payslip, and undoes it', async () => {
+    const isPayslip = (after) => {
+      assertAmount(after.gross, 8050)
+      assertAmount(after.net, 5633)
+    }
+    const clean = await roundTrip('prepare_payslip', { jobId, ...payslip() }, pay, isPayslip)
+    assert.deepEqual(clean.warnings, [])
+    await save(await agent.call('prepare_payslip', { jobId, ...payslip({ grossAmount: 8150, netAmount: 5733 }) }))
+    const replaced = await roundTrip('prepare_payslip', { jobId, ...payslip() }, pay, isPayslip)
+    assert.match(warningsOf(replaced), /will be replaced/)
+    const { months, jobs } = await agent.call('get_my_income')
+    assertAmount(months[MONTH - 1].perJob.find((j) => j.jobId === jobId).net, 5733)
+    const [override] = jobs.find((j) => j.id === jobId).overrides
+    await roundTrip('prepare_removal', { record: 'PAYSLIP', id: override.id }, pay, (after) => assertAmount(after.net, 5500))
+  })
+
+  await t.test('leaves mileage on a payslip out of the income', async () => {
+    const paidOut = payslip({ netAmount: 5857 })
+    assert.match(await agent.refused('prepare_payslip', { jobId, ...paidOut }), /224\.00 apart/)
+    const prepared = await agent.call('prepare_payslip', { jobId, ...paidOut, reimbursements: 224 })
+    assert.equal(shown(prepared, 'Net'), '5633.00')
+    assert.match(warningsOf(prepared), /reimbursements/)
+  })
+
+  const yearToDate = { grossAmount: 96600, netAmount: 67596, lines: { phone: 3300, pension: 3864, atp: 1188, amBidrag: 7584, aSkat: 14568, canteen: 1800 } }
+  const tenTimesTooLow = { grossAmount: 805, netAmount: 563.3, lines: { phone: 27.5, pension: 32.2, atp: 9.9, amBidrag: 63.2, aSkat: 121.4, canteen: 15 } }
+  const misread = [
+    ['two digits of the net swapped', { netAmount: 5363 }, null],
+    ['1.214 read as 1.214 kroner', { lines: { aSkat: 1.214 } }, null],
+    ['the gross 8.050 read as 8.05', { grossAmount: 8.05 }, null],
+    ['the canteen left out', { lines: { canteen: 0 } }, null],
+    ['the year-to-date column', yearToDate, /Check the decimal separator/],
+    ['every amount ten times too low', tenTimesTooLow, /Check the decimal separator/],
+    ['AM-bidrag and tax mixed up', { lines: { amBidrag: 1214, aSkat: 632 } }, /AM-bidrag is/],
+    ['another year', { year: YEAR - 3 }, /Check that the period was read correctly/],
+  ]
+  for (const [what, figures, warning] of misread) {
+    await t.test(`misread payslip: ${what} is ${warning ? 'warned about' : 'refused'}`, async () => {
+      const args = { jobId, ...payslip(figures) }
+      if (warning) assert.match(warningsOf(await agent.call('prepare_payslip', args)), warning)
+      else assert.match(await agent.refused('prepare_payslip', args), /apart/)
+    })
+  }
+
+  await t.test('adds, changes and removes a bonus, and undoes it', async () => {
+    const bonus = { jobId, label: 'Made-up bonus', grossAmount: 3000, netAmount: 1700, paymentDate: `${PERIOD}-01` }
+    assert.match(await agent.refused('prepare_bonus', bonus), /includeInBudget/)
+    const inBudget = { ...bonus, includeInBudget: true, budgetMode: 'ONE_OFF' }
+    const isBonus = (net) => (after) => assertAmount(after.bonus, net)
+    await roundTrip('prepare_bonus', inBudget, pay, isBonus(1700))
+    await save(await agent.call('prepare_bonus', inBudget))
+    const { jobs } = await agent.call('get_my_income')
+    const [{ id }] = jobs.find((j) => j.id === jobId).bonuses
+    await roundTrip('prepare_bonus', { id, netAmount: 1800 }, pay, isBonus(1800))
+    await roundTrip('prepare_removal', { record: 'BONUS', id }, pay, isBonus(0))
+    assert.match(warningsOf(await agent.call('prepare_bonus', inBudget)), /already a bonus/)
+  })
+
+  await t.test('calculates the net from the tax card', async () => {
+    await app(session, 'POST', `/jobs/${jobId}/taxcard`, { effectiveFrom: `${YEAR}-01-01`, traekprocent: 38, personfradragMonthly: 4000 })
+    const prepared = await agent.call('prepare_salary', { jobId, effectiveFrom: `${YEAR + 1}-01-01`, grossAmount: 10000, currencyCode: 'DKK' })
+    const net = Number(shown(prepared, 'Net'))
+    assert.ok(net > 6000 && net < 9000, `net ${net}`)
+    await save(prepared)
+    assertAmount((await pay(`${YEAR + 1}-01`)).net, net)
+  })
+
+  await t.test('refuses a change that was not prepared and shown', async () => {
+    const direct = await refusal(token, 'POST', `/budget-years/${simulation}/expenses`, newExpense)
+    assert.equal(direct.code, 'API_TOKEN_PREPARE_FIRST')
+    assert.equal((await refusal(readOnlyToken, 'POST', '/users/me/agent-changes', { kind: 'EXPENSE', ...newExpense })).code, 'API_TOKEN_READ_ONLY')
+    assert.equal((await refusal(token, 'POST', '/users/me/api-tokens')).code, 'API_TOKEN_NOT_ALLOWED')
+    assert.equal((await refusal(token, 'DELETE', `/households/${household.id}/budget-years/${simulation}`)).code, 'API_TOKEN_NOT_ALLOWED')
+    assert.equal((await refusal(session, 'POST', '/users/me/agent-changes', { kind: 'EXPENSE', ...newExpense })).status, 403)
+    const [unknown] = await agent.call('save_changes', { changeIds: ['no-such-change'] })
+    assert.equal(unknown.saved, false)
+  })
+
+  await t.test('saves a change once, and not when the record changed meanwhile', async () => {
+    const { id } = await agent.call('prepare_expense', { ...newExpense, label: 'Made-up saved once' })
+    const results = await Promise.all([1, 2, 3].map(() => agent.call('save_changes', { changeIds: [id] })))
+    assert.equal(results.filter(([result]) => result.saved).length, 1)
+    const expenses = (await agent.call('list_expenses', { budgetYearId: simulation })).filter((e) => e.label === 'Made-up saved once')
+    assert.equal(expenses.length, 1)
+
+    const [expense] = expenses
+    const editInApp = (body) => app(session, 'PUT', `/budget-years/${simulation}/expenses/${expense.id}`, body)
+    const stale = await agent.call('prepare_expense', { id: expense.id, amount: 1300 })
+    await editInApp({ notes: 'edited in the app' })
+    const [refused] = await agent.call('save_changes', { changeIds: [stale.id] })
+    assert.match(refused.error, /changed in Budgeteer after/)
+
+    const saved = await save(await agent.call('prepare_expense', { id: expense.id, amount: 1300 }))
+    assert.match(await agent.refused('prepare_expense', { id: expense.id, amount: 1300 }), /Nothing would change/)
+    await editInApp({ amount: 1400 })
+    assert.match(await agent.refused('undo_change', { changeId: saved.id }), /changed again afterwards/)
+  })
+
+  await t.test('refuses what does not exist or is closed', async () => {
+    assert.match(await agent.refused('prepare_expense', { ...newExpense, categoryId: 'nope' }), /Category not found/)
+    assert.match(await agent.refused('prepare_expense', { ...newExpense, budgetYearId: 'nope' }), /not found/)
+    assert.match(await agent.refused('prepare_payslip', { jobId, ...payslip({ currencyCode: 'EUR' }) }), /only be saved in/)
+    const closed = household.budgetYears.find((y) => y.status === 'RETIRED')
+    if (closed) assert.match(await agent.refused('prepare_expense', { ...newExpense, budgetYearId: closed.id }), /read-only/)
+  })
+
+  await t.test('uses the active budget when none is given, and lists what was saved', async () => {
+    const { budgetYearId: _simulation, ...anywhere } = newExpense
+    const prepared = await agent.call('prepare_expense', anywhere)
+    assert.ok(prepared.context.endsWith(`, ${active.year}`), prepared.context)
+    const recent = await agent.call('list_recent_changes')
+    assert.ok(recent.some((c) => c.status === 'UNDONE') && recent.some((c) => c.status === 'SAVED'))
+    assert.ok(!recent.some((c) => c.id === prepared.id), 'a change that was not saved is listed')
+  })
+
+  await t.test('a revoked token stops working', async () => {
+    const extra = await newToken('READ')
+    const { id } = (await app(session, 'GET', '/users/me/api-tokens')).find((row) => extra.startsWith(row.hint))
+    await app(session, 'DELETE', `/users/me/api-tokens/${id}`)
+    assert.equal((await refusal(extra, 'POST', '/mcp')).status, 401)
+  })
+
+  // These touch the active budget and another user, so never in a copy someone uses
+  const onlyDisposable = { skip: !DISPOSABLE && 'only with a database made for the test' }
+
+  await t.test('a payslip and an expense count in the active budget', onlyDisposable, async () => {
+    const dashboard = async () => {
+      const { income, expenses, surplus } = await agent.call('get_dashboard')
+      const { monthlyTotal } = await agent.call('get_monthly_obligations')
+      return { income: income.totalMonthly, expenses: expenses.totalMonthly, surplus, monthlyTotal }
+    }
+    await app(session, 'PUT', `/income/${jobId}/allocations/${household.id}`, { allocationPct: 50 })
+    // The month has a payslip of 5733 from the test above
+    await roundTrip('prepare_payslip', { jobId, ...payslip() }, dashboard, (after, start) => assertAmount(after.income, Number(start.income) - 50))
+    const { budgetYearId: _simulation, ...anywhere } = newExpense
+    await roundTrip('prepare_expense', { ...anywhere, amount: 80, frequency: 'MONTHLY' }, dashboard, (after, start) => {
+      assertAmount(after.expenses, Number(start.expenses) + 80)
+      assertAmount(after.monthlyTotal, start.monthlyTotal + 80)
+    })
+  })
+
+  await t.test("can't reach another household or user", onlyDisposable, async () => {
+    const first = await signIn(OTHER_USER, 'demo1234')
+    const { session: other } = first.mustChangePassword ? await choosePassword(OTHER_USER, first.session) : first
+    const { id: otherId } = await app(other, 'GET', '/users/me')
+    const [theirs] = await app(other, 'GET', '/households')
+    const year = (await app(other, 'GET', `/households/${theirs.id}/budget-years`)).find((y) => y.status === 'ACTIVE')
+    const [expense] = await app(other, 'GET', `/budget-years/${year.id}/expenses`)
+    const [job] = await app(other, 'GET', `/users/${otherId}/jobs`)
+    await agent.refused('get_dashboard', { householdId: theirs.id })
+    await agent.refused('list_expenses', { budgetYearId: year.id })
+    await agent.refused('prepare_expense', { id: expense.id, amount: 1 })
+    await agent.refused('prepare_expense', { ...newExpense, budgetYearId: year.id })
+    await agent.refused('prepare_removal', { record: 'EXPENSE', id: expense.id })
+    assert.match(await agent.refused('prepare_payslip', { jobId: job.id, ...payslip() }), /Job not found/)
+    const mine = await agent.call('prepare_expense', newExpense)
+    assert.equal((await refusal(other, 'POST', `/users/me/agent-changes/${mine.id}/undo`)).status, 404)
+  })
+}
