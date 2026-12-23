@@ -23,11 +23,11 @@ export function TransferHistory({ transfers, collapsed: historyCollapsed, onTogg
         className="flex items-center gap-2 font-mono text-xs font-medium text-gray-400 uppercase tracking-widest mb-3 hover:text-gray-300 transition-colors"
       >
         <span>Transfer History</span>
-        <span className="text-gray-600">{historyCollapsed ? '▸' : '▾'}</span>
+        <span className="text-gray-500">{historyCollapsed ? '▸' : '▾'}</span>
       </button>
       {!historyCollapsed && (
         transfers.length === 0 ? (
-          <p className="text-gray-600 text-sm py-4 text-center bg-gray-900 border border-gray-800 rounded-xl">
+          <p className="text-gray-500 text-sm py-4 text-center bg-gray-900 border border-gray-800 rounded-xl">
             No transfers recorded yet
           </p>
         ) : (
@@ -113,7 +113,7 @@ export function TransferByAccount({ breakdown, fmt }: { breakdown: TransferBreak
                   )}
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums text-gray-300">
-                  {fmt(a.monthlyAmount)}<span className="text-gray-600 text-xs">/mo</span>
+                  {fmt(a.monthlyAmount)}<span className="text-gray-500 text-xs">/mo</span>
                 </td>
               </tr>
             ))}
@@ -147,10 +147,10 @@ export function MarkPaidDialog({ transfer: markPaidTransfer, amount: markPaidAmo
         <p className="text-gray-400 text-sm mb-4">
           {MONTH_NAMES[(markPaidTransfer.month - 1) % 12]} {markPaidTransfer.year}
         </p>
-        <label className="block font-mono text-[11px] text-gray-400 uppercase tracking-widest mb-1">
+        <label htmlFor="transfers-actual-amount-transferred" className="block font-mono text-[11px] text-gray-400 uppercase tracking-widest mb-1">
           Actual amount transferred
         </label>
-        <input
+        <input id="transfers-actual-amount-transferred"
           type="number"
           min="0"
           step="0.01"

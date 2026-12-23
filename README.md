@@ -10,6 +10,7 @@
 - **Income splitting** — costs divided between household members proportionally to their income contribution
 - **Flexible expense frequencies** — weekly, fortnightly, monthly, quarterly, biannual, and annual expenses all normalised to a monthly equivalent
 - **Budget years & simulations** — create future budgets or what-if simulations alongside your active year
+- **Forecast** — see a future year month by month with planned raises, job changes and payslips, and how they move each member's share
 - **Savings tracking** — planned savings with per-member ownership splits and custom categories
 - **Income flow diagram** — Sankey chart showing how each member's income flows into expense categories, savings, and surplus
 - **Expense calendar** — yearly grid view showing exactly which months each charge hits
@@ -89,9 +90,10 @@ All configuration is via environment variables in `.env`. Required variables wil
 | `PUBLIC_URL` | No | `http://localhost:7272` | The URL your browser uses to reach the app. Change this when accessing via a hostname, IP, or reverse proxy (e.g. `https://budget.yourdomain.com`). Used as the allowed CORS origin (`CORS_ORIGIN` is a fallback when it is unset) |
 | `SETTINGS_ENCRYPTION_KEY` | No | derived from `JWT_SECRET` | Encrypts secrets stored in the database, such as the SMTP password for email reminders (Admin → Notifications). Generate with `openssl rand -hex 32`. Without it, changing `JWT_SECRET` means entering the SMTP password again |
 | `BASE_CURRENCY` | No | `DKK` | Base currency for all calculations and display. Must be a currency Danmarks Nationalbank publishes rates for |
+| `TZ` | No | `Europe/Copenhagen` | Time zone that decides when a day, month and budget year begin, and when reminders go out |
 | `SEED_DEMO_DATA` | No | `false` | Set to `true` to populate demo households on first boot |
 | `API_RATE_LIMIT_ENABLED` | No | `true` | Enables global API rate limiting. Local dev compose defaults this to `false` to avoid locking out the web UI during testing |
-| `API_RATE_LIMIT_MAX` | No | `200` | Maximum requests per rate-limit window when rate limiting is enabled |
+| `API_RATE_LIMIT_MAX` | No | `1000` | Maximum requests per rate-limit window for each signed-in user, or per address when signed out |
 | `API_RATE_LIMIT_WINDOW` | No | `15 minutes` | Rate-limit window when rate limiting is enabled |
 | `TRUST_PROXY` | No | `loopback,uniquelocal` | Proxies whose `X-Forwarded-For` the API trusts for the client IP (rate limiting). Default trusts loopback and private networks (the bundled nginx and LAN reverse proxies). Set to a specific address or `false` to tighten |
 | `SCHEMA_SYNC_MODE` | No | `push` | Container startup schema sync mode: `push`, `migrate`, `skip`, or explicit `force-push` for Prisma `--accept-data-loss` |

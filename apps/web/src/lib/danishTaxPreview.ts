@@ -2,17 +2,15 @@
 // Frontend preview ONLY — the API recalculates and stores the real values
 // (apps/api/src/lib/taxCalcDK.ts).
 
-// ── Inline DK tax calculation (mirrors packages/shared/src/index.ts) ──────────
+// ── Inline DK tax calculation (mirrors apps/api/src/lib/taxCalcDK.ts) ──────────
 
-const TOP_SKAT_THRESHOLD = 49_075
-const TOP_SKAT_RATE = 0.15
 const AM_BIDRAG_RATE = 0.08
 const DEFAULT_ATP = 99
 
 export function r2(n: number) { return Math.round(n * 100) / 100 }
 
 export interface LiveDeductions {
-  amBidrag: number; aSkat: number; topSkat: number; atp: number
+  amBidrag: number; aSkat: number; atp: number
   pensionEmployee: number; pensionEmployer: number; bruttoTotal: number; bruttoItems: { label: string; monthlyAmount: number }[]; net: number
 }
 
@@ -20,7 +18,8 @@ export interface LiveDeductions {
  * Correct Danish payroll calculation order:
  *   1. Pre-AM: brutto items + pension employee + ATP → all reduce AM base
  *   2. AM-bidrag = 8% of AM-indkomst (truncated to whole DKK)
- *   3. A-skat = bottom tax + top-skat (both truncated to whole DKK)
+ *   3. A-skat = trækprocent of what's left after personfradrag (truncated to whole DKK);
+ *      the tax card's percentage already includes top tax
  *   4. Net = gross − preAmTotal − amBidrag − aSkat
  */
 export function calcDanishDeductions(
@@ -36,10 +35,8 @@ export function calcDanishDeductions(
   const amBidrag = Math.floor(amBase * AM_BIDRAG_RATE)
   const aIndkomst = amBase - amBidrag
   const taxableBase = Math.max(0, aIndkomst - settings.personfradragMonthly)
-  const bottomTax = Math.floor(taxableBase * settings.traekprocent / 100)
-  const topSkat = Math.floor(Math.max(0, aIndkomst - TOP_SKAT_THRESHOLD) * TOP_SKAT_RATE)
-  const aSkat = bottomTax + topSkat
+  const aSkat = Math.floor(taxableBase * settings.traekprocent / 100)
   const pensionEmployer = settings.pensionEmployerPct ? r2(gross * settings.pensionEmployerPct / 100) : 0
   const net = r2(gross - preAmTotal - amBidrag - aSkat)
-  return { amBidrag, aSkat, topSkat, atp, pensionEmployee, pensionEmployer, bruttoTotal, bruttoItems, net }
+  return { amBidrag, aSkat, atp, pensionEmployee, pensionEmployer, bruttoTotal, bruttoItems, net }
 }

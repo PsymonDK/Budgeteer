@@ -105,7 +105,7 @@ export function ReminderSettings({ householdId }: { householdId: string }) {
 
       {webhookUsable && (
         <div className="border-t border-gray-800 pt-4">
-          <p className="text-sm font-medium text-gray-100 mb-1">Shared ntfy topic or webhook <span className="text-gray-600 font-normal">(optional)</span></p>
+          <p className="text-sm font-medium text-gray-100 mb-1">Shared ntfy topic or webhook <span className="text-gray-500 font-normal">(optional)</span></p>
           <p className="text-xs text-gray-500 mb-3">Gets a daily digest of every manual payment, whoever it belongs to.</p>
           <WebhookFields
             idPrefix="hh-webhook"

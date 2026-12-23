@@ -87,7 +87,7 @@ export function LineItemsTable({
                 </label>
                 {draft.categoryId && (
                   <div className="mt-2 flex gap-2">
-                    <input
+                    <input aria-label="New subcategory"
                       value={newSubcategoryName[item.id] ?? ''}
                       onChange={(e) => onNewSubcategoryNameChange(item.id, e.target.value)}
                       placeholder="New subcategory"

@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
+import { Prisma } from '@prisma/client'
 import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { calcIncomeForYearDetailed, getIncomeReferenceDate, JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
@@ -8,7 +9,7 @@ import { getLatestRate, BASE_CURRENCY } from '../lib/currency'
 import { assertHouseholdAccess, getActiveMembership } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
 import { calcDanishDeductions, PayslipLine } from '../lib/taxCalcDK'
-import { buildIncomeHistory, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
+import { buildIncomeHistory, currentAndNextSalary, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct } from '../lib/incomeShare'
 
@@ -18,10 +19,11 @@ const CountrySchema = z.string().min(2).max(10).toUpperCase()
 
 const JobBaseSchema = z.object({
   name: z.string().min(1).max(200),
-  employer: z.string().max(200).optional(),
+  // null clears an optional field on update
+  employer: z.string().max(200).nullable().optional(),
   country: CountrySchema,
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 })
 
 // The default lives only on the create schema: Zod 4 applies defaults inside
@@ -79,13 +81,13 @@ const CreateSalarySchema = z
     validateDeductionNet(data.grossAmount, data.netAmount, data, ctx)
   })
 
-const OverrideSchema = z
+export const OverrideSchema = z
   .object({
     year: z.number().int().min(2000).max(2100),
     month: z.number().int().min(1).max(12),
     grossAmount: z.number().positive(),
     netAmount: z.number().positive(),
-    note: z.string().max(500).optional(),
+    note: z.string().max(500).nullable().optional(),
   })
   .extend(DeductionFieldsSchema.shape)
   .superRefine((data, ctx) => {
@@ -97,14 +99,14 @@ const BruttoItemSchema = z.object({
   monthlyAmount: z.number().nonnegative(),
 })
 
-const CreateTaxCardSchema = z.object({
+export const CreateTaxCardSchema = z.object({
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   traekprocent: z.number().min(0).max(100),
   personfradragMonthly: z.number().nonnegative(),
-  municipality: z.string().max(100).optional(),
-  pensionEmployeePct: z.number().min(0).max(100).optional(),
-  pensionEmployerPct: z.number().min(0).max(100).optional(),
-  atpAmount: z.number().nonnegative().optional(),
+  municipality: z.string().max(100).nullable().optional(),
+  pensionEmployeePct: z.number().min(0).max(100).nullable().optional(),
+  pensionEmployerPct: z.number().min(0).max(100).nullable().optional(),
+  atpAmount: z.number().nonnegative().nullable().optional(),
   bruttoItems: z.array(BruttoItemSchema).optional(),
 })
 
@@ -166,7 +168,7 @@ async function assertJobOwnership(jobId: string, requesterId: string, requesterR
  * Priority:
  *   1. Explicit payslipLines in request → store verbatim, source = MANUAL
  *   2. Job is DK + a tax card effective at atDate → auto-calculate, source = CALCULATED
- *   3. Fallback → all null (legacy behaviour, no deduction data stored)
+ *   3. Fallback → keep the typed net, source = MANUAL so a tax card added later leaves it alone
  *
  * atDate is the date the pay applies to — the salary record's effectiveFrom or
  * the first day of the override's month — never today's date, so a record
@@ -181,7 +183,7 @@ async function resolveDeductions(
 ): Promise<{
   payslipLines: PayslipLine[] | null
   pensionEmployerMonthly: Decimal | null
-  deductionsSource: string | null
+  deductionsSource: string
   netAmount: Decimal | null  // null means "use request netAmount as-is"
 }> {
   if (requestPayslipLines && requestPayslipLines.length > 0) {
@@ -211,11 +213,11 @@ async function resolveDeductions(
     }
   }
 
-  // Fallback: no deduction data
+  // No effective tax card: the net typed by the user is the real figure
   return {
     payslipLines: null,
     pensionEmployerMonthly: null,
-    deductionsSource: null,
+    deductionsSource: 'MANUAL',
     netAmount: null,
   }
 }
@@ -228,7 +230,7 @@ async function resolveDeductions(
  * Records with deductionsSource = 'MANUAL' are never touched.
  * For each record the applicable tax card is the most recent one whose
  * effectiveFrom ≤ the record date.  Records with no applicable card are
- * skipped (deductionsSource stays null until a card is added for that period).
+ * skipped.
  */
 export async function recalculateSalaryDeductions(jobId: string, jobCountry: string): Promise<void> {
   if (jobCountry !== 'DK') return
@@ -236,8 +238,10 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
   const taxCards = await prisma.taxCardSettings.findMany({ where: { jobId } })
   if (taxCards.length === 0) return
 
+  // NOT alone would skip rows without a source: in SQL, NULL is neither equal nor unequal
+  const notManual = { OR: [{ deductionsSource: null }, { deductionsSource: { not: 'MANUAL' } }] }
   const salaryRecords = await prisma.salaryRecord.findMany({
-    where: { jobId, NOT: { deductionsSource: 'MANUAL' } },
+    where: { jobId, ...notManual },
   })
   for (const record of salaryRecords) {
     const card = pickTaxCardAt(taxCards, record.effectiveFrom)
@@ -256,7 +260,7 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
   }
 
   const overrides = await prisma.monthlyIncomeOverride.findMany({
-    where: { jobId, NOT: { deductionsSource: 'MANUAL' } },
+    where: { jobId, ...notManual },
   })
   for (const override of overrides) {
     // UTC month start: comparable with effectiveFrom stored as UTC midnight
@@ -282,7 +286,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
 
   // ── Jobs CRUD ────────────────────────────────────────────────────────────────
 
-  // GET /users/:id/jobs — list all jobs with latest salary + active bonus count
+  // GET /users/:id/jobs — list all jobs with current + next planned salary and active bonus count
   fastify.get('/users/:id/jobs', { preHandler: authenticate }, async (request, reply) => {
     const { id: targetUserId } = request.params as { id: string }
     const { sub: userId, role } = request.user
@@ -299,7 +303,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const jobs = await prisma.job.findMany({
       where: { userId: targetUserId },
       include: {
-        salaryRecords: { where: notDeleted, orderBy: { effectiveFrom: 'desc' }, take: 1 },
+        salaryRecords: { where: notDeleted },
         bonuses: { where: { ...notDeleted, paymentDate: { gte: new Date() } }, select: { id: true } },
         allocations: {
           include: {
@@ -325,6 +329,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         .filter((id): id is string => id !== undefined)
     )
 
+    const thisMonth = yearMonthOfLocalDate(new Date())
     const result = jobs.map((j) => ({
       id: j.id,
       name: j.name,
@@ -333,7 +338,8 @@ export async function jobRoutes(fastify: FastifyInstance) {
       startDate: j.startDate,
       endDate: j.endDate,
       isActive: j.endDate === null || j.endDate > new Date(),
-      latestSalary: j.salaryRecords[0] ?? null,
+      // latestSalary: the record that applies this month; upcomingSalary: the next one after it
+      ...currentAndNextSalary(j.salaryRecords, thisMonth),
       upcomingBonusCount: j.bonuses.length,
       // Default-year allocations first, then newest year first, so a
       // per-household lookup finds the editable year before historical ones.
@@ -405,7 +411,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         ...(employer !== undefined && { employer }),
         ...(country !== undefined && { country }),
         ...(startDate !== undefined && { startDate: new Date(startDate) }),
-        ...(endDate !== undefined && { endDate: new Date(endDate) }),
+        ...(endDate !== undefined && { endDate: endDate ? new Date(endDate) : null }),
       },
     })
 
@@ -520,7 +526,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         currencyCode: currency,
         rateUsed: rate !== null ? new Decimal(rate) : null,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : undefined,
+        payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : Prisma.DbNull,
         pensionEmployerMonthly: deductions.pensionEmployerMonthly,
         deductionsSource: deductions.deductionsSource,
       },
@@ -588,7 +594,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const resolvedNet = deductions.netAmount ?? new Decimal(netAmount)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const deductionData: any = {
-      payslipLines: deductions.payslipLines ?? undefined,
+      payslipLines: deductions.payslipLines ?? Prisma.DbNull,
       pensionEmployerMonthly: deductions.pensionEmployerMonthly,
       deductionsSource: deductions.deductionsSource,
     }

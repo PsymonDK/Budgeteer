@@ -1,5 +1,5 @@
 import type { Household } from '../../api/types'
-import { fmtDate } from './helpers'
+import { fmtDate, isUpcoming } from './helpers'
 import { TaxCardSection } from './TaxCardSection'
 import { AllocationsEditor } from './AllocationsEditor'
 import type { Job, TaxCardSettings } from './types'
@@ -30,7 +30,9 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-white font-semibold text-base">{job.name}</h3>
-            {job.isActive
+            {isUpcoming(job.startDate)
+              ? <span className="text-xs bg-gray-800 text-gray-300 border border-gray-700 px-2 py-0.5 rounded">Upcoming</span>
+              : job.isActive
               ? <span className="text-xs bg-green-900 text-green-400 border border-green-700 px-2 py-0.5 rounded">Active</span>
               : <span className="text-xs bg-gray-800 text-gray-400 border border-gray-700 px-2 py-0.5 rounded">Ended</span>
             }
@@ -45,6 +47,11 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
               <span className="text-gray-500 text-xs font-normal ml-2">(gross {fmt(job.latestSalary.grossAmount)})</span>
             </p>
           )}
+          {job.upcomingSalary && (
+            <p className="text-gray-400 text-xs mt-1">
+              From {fmtDate(job.upcomingSalary.effectiveFrom)}: net {fmt(job.upcomingSalary.netAmount)} / month (gross {fmt(job.upcomingSalary.grossAmount)})
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <button onClick={() => salaryEditor.openSalary(job.id)}
@@ -52,7 +59,7 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
           <button onClick={() => jobEditor.openEditJob(job)} className="text-xs text-gray-400 hover:text-white transition-colors">Edit</button>
           {job.isActive && (
             <button onClick={() => jobEditor.setConfirmCloseJob(job)}
-              className="text-xs text-red-500 hover:text-red-400 transition-colors">Close</button>
+              className="text-xs text-red-400 hover:text-red-300 transition-colors">Close</button>
           )}
         </div>
       </div>

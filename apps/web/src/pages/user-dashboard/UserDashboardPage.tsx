@@ -35,12 +35,12 @@ export function UserDashboardPage() {
   const periodLabel = period === 'annual' ? '/ year' : '/ month'
   function pfmt(v: number | string) { return fmt(parseFloat(String(v)) * scale) }
 
-  const { data: dashboard, isLoading: dashLoading } = useQuery<PersonalDashboard>({
+  const { data: dashboard, isLoading: dashLoading, isLoadingError: dashFailed } = useQuery<PersonalDashboard>({
     queryKey: qk.meDashboard(),
     queryFn: async () => (await api.get<PersonalDashboard>('/users/me/dashboard')).data,
   })
 
-  const { data: summary, isLoading: summaryLoading } = useQuery<UserSummary>({
+  const { data: summary, isLoading: summaryLoading, isLoadingError: summaryFailed } = useQuery<UserSummary>({
     queryKey: qk.meSummary(),
     queryFn: async () => (await api.get<UserSummary>('/me/summary')).data,
   })
@@ -90,7 +90,7 @@ export function UserDashboardPage() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
           <div>
-            <h1 className="font-display text-3xl leading-tight text-white">Dashboard</h1>
+            <h1 className="font-display text-3xl leading-tight text-white">Overview</h1>
             <p className="text-sm text-gray-500 mt-0.5">Your personal financial snapshot</p>
           </div>
           <div className="flex items-center gap-3">
@@ -115,7 +115,7 @@ export function UserDashboardPage() {
           </div>
         </div>
 
-        {isLoading ? (
+        {dashFailed || summaryFailed ? null : isLoading ? (
           <PageLoader />
         ) : (
           <>
@@ -168,8 +168,8 @@ export function UserDashboardPage() {
         <Modal title="New household" onClose={() => setShowCreate(false)}>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Name</label>
-              <input
+              <label htmlFor="user-dashboard-page-name" className="block text-sm font-medium text-gray-300 mb-1">Name</label>
+              <input id="user-dashboard-page-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}

@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client'
 import {
   canDeleteBudgetYear,
   copiedCurrencyFields,
+  copyIncomeAllocations,
   deleteBudgetYearWithDependencies,
   getRestoredRegularBudgetStatus,
 } from './budgetYears'
@@ -127,6 +128,34 @@ describe('deleteBudgetYearWithDependencies', () => {
       data: { copiedFromId: null },
     })
     expect(tx.budgetYear.delete).toHaveBeenCalledWith({ where: { id: 'budget-year-1' } })
+  })
+})
+
+describe('copyIncomeAllocations', () => {
+  const allocation = (jobId: string, userId: string, pct: number) => ({
+    jobId, allocationPct: new Prisma.Decimal(pct), job: { userId },
+  })
+
+  it('copies current members\' allocations and leaves out former members', async () => {
+    const tx = { householdIncomeAllocation: { createMany: vi.fn() } }
+    await copyIncomeAllocations(
+      tx as never,
+      [allocation('job-1', 'alice', 100), allocation('job-2', 'bob', 60), allocation('job-3', 'former', 100)],
+      'new-year',
+      new Set(['alice', 'bob']),
+    )
+    expect(tx.householdIncomeAllocation.createMany).toHaveBeenCalledWith({
+      data: [
+        { jobId: 'job-1', budgetYearId: 'new-year', allocationPct: new Prisma.Decimal(100) },
+        { jobId: 'job-2', budgetYearId: 'new-year', allocationPct: new Prisma.Decimal(60) },
+      ],
+    })
+  })
+
+  it('writes nothing when the source has no allocations', async () => {
+    const tx = { householdIncomeAllocation: { createMany: vi.fn() } }
+    await copyIncomeAllocations(tx as never, [], 'new-year', new Set(['alice']))
+    expect(tx.householdIncomeAllocation.createMany).not.toHaveBeenCalled()
   })
 })
 

@@ -135,6 +135,7 @@ export function buildCurrencyOptions(baseCurrency: string, currencies: Currency[
   const options = new Map<string, { code: string; name: string }>()
   options.set(fallbackCurrency, { code: fallbackCurrency, name: 'Base currency' })
   for (const currency of currencies) {
+    if (currency.rate === null) continue // nothing can be saved without a rate
     options.set(currency.code, { code: currency.code, name: currency.name })
   }
   if (currentCode && !options.has(currentCode)) {

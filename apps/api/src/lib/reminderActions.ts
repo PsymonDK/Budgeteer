@@ -6,6 +6,7 @@ import { Decimal } from '@prisma/client/runtime/client'
 import { prisma, notDeleted } from './prisma'
 import { dueAmount } from './occurrences'
 import { recalculateTransfer } from './budgetTransfer'
+import { paymentsOpen } from './yearEnd'
 import { deliveryKey, type Reminder } from './reminders'
 
 /** How long a Mark-as-paid link works */
@@ -104,25 +105,25 @@ export async function markItemPaid(itemKey: string, now: Date = new Date()): Pro
 
   if (key.kind === 'transfer') {
     const t = await prisma.budgetTransfer.findUnique({
-      where: { id: key.id }, include: { budgetYear: { select: { id: true, status: true, household: { select: { transferPaymentMethod: true } } } } },
+      where: { id: key.id }, include: { budgetYear: { select: { id: true, status: true, year: true, household: { select: { transferPaymentMethod: true } } } } },
     })
     if (!t) return notFound
     if (t.status !== 'PENDING') return { ok: true, outcome: 'ALREADY_DONE' }
-    if (t.budgetYear.status === 'RETIRED') return readOnly
+    if (!paymentsOpen(t.budgetYear, now)) return readOnly
     if (t.budgetYear.household.transferPaymentMethod === 'AUTOMATIC') return { ok: false, code: 'AUTOMATIC', message: 'This transfer is made automatically' }
     await prisma.budgetTransfer.updateMany({ where: { id: t.id, status: 'PENDING' }, data: { status: 'PAID', actualAmount: t.calculatedAmount, paidAt: now } })
     await recalculateTransfer(t.budgetYear.id).catch(() => {})
     return { ok: true, outcome: 'MARKED' }
   }
 
-  const entry = { select: { paymentMethod: true, budgetYear: { select: { id: true, status: true } } } }
+  const entry = { select: { paymentMethod: true, budgetYear: { select: { id: true, status: true, year: true } } } }
   const o = key.kind === 'expense'
     ? await prisma.expenseOccurrence.findFirst({ where: { id: key.id, expense: notDeleted }, include: { expense: entry } })
     : await prisma.savingsOccurrence.findFirst({ where: { id: key.id, savingsEntry: notDeleted }, include: { savingsEntry: entry } })
   if (!o) return notFound
   const e = 'expense' in o ? o.expense : o.savingsEntry
   if (o.status === 'PAID' || o.status === 'DISMISSED') return { ok: true, outcome: 'ALREADY_DONE' }
-  if (e.budgetYear.status === 'RETIRED') return readOnly
+  if (!paymentsOpen(e.budgetYear, now)) return readOnly
   if (e.paymentMethod === 'AUTOMATIC') return { ok: false, code: 'AUTOMATIC', message: 'This payment is made automatically' }
   if (o.status === 'SKIPPED') return { ok: false, code: 'CLOSED', message: 'That month is closed; its amount was carried to the next month' }
 

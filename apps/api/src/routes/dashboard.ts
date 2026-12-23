@@ -9,7 +9,9 @@ import { toNum } from '../lib/decimal'
 import { incomeSplitPct } from '../lib/calculations'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct, splitByShares } from '../lib/incomeShare'
+import { loadMonthObligations } from '../lib/budgetTransfer'
 import { buildIncomeFlow } from '../lib/incomeFlow'
+import { findOpenPreviousYear, missingBudgetYear } from '../lib/yearEnd'
 
 export async function dashboardRoutes(fastify: FastifyInstance) {
   // ── GET /me/summary ──────────────────────────────────────────────────────────
@@ -173,9 +175,18 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       activeBudgetYear = pickDefaultBudgetYear(defaultYears)
     }
 
+    // Around New Year: last year's budget while it has payments left to mark, and the budget
+    // year that should exist by now but doesn't. Not part of a historical view.
+    const [previousYearOpen, regularYears] = requestedYearId ? [null, []] : await Promise.all([
+      findOpenPreviousYear(householdId),
+      prisma.budgetYear.findMany({ where: { householdId, status: { not: 'SIMULATION' } }, select: { year: true, status: true } }),
+    ])
+    const yearEnd = { previousYearOpen, missingBudgetYear: missingBudgetYear(regularYears) }
+
     if (!activeBudgetYear) {
       return reply.send({
         budgetYear: null,
+        ...yearEnd,
         income: { totalMonthly: '0.00', members: [] },
         expenses: { totalMonthly: '0.00', items: [], byCategory: [] },
         savings: { totalMonthly: '0.00' },
@@ -185,7 +196,6 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         warnings: {
           expensesExceedIncome: false,
           noSavings: false,
-          uncategorisedExpenses: false,
           unnamedSimulations: false,
         },
       })
@@ -265,34 +275,17 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     // reflect carried amounts rather than the annual-average monthlyEquivalent.
     const budgetModel = household.budgetModel
     const now = new Date()
-    const currentMonth = now.getMonth() + 1
-    const currentYear = now.getFullYear()
-
-    let expOccMap = new Map<string, { scheduledAmount: { toString(): string }; carriedAmount: { toString(): string } }>()
-    let savOccMap = new Map<string, { scheduledAmount: { toString(): string }; carriedAmount: { toString(): string } }>()
-
-    if (budgetModel === 'PAY_NO_PAY') {
-      const [expOccs, savOccs] = await Promise.all([
-        prisma.expenseOccurrence.findMany({
-          where: { expense: { budgetYearId: activeBudgetYear.id, ...notDeleted }, year: currentYear, month: currentMonth, status: 'PENDING' },
-          select: { expenseId: true, scheduledAmount: true, carriedAmount: true },
-        }),
-        prisma.savingsOccurrence.findMany({
-          where: { savingsEntry: { budgetYearId: activeBudgetYear.id, ...notDeleted }, year: currentYear, month: currentMonth, status: 'PENDING' },
-          select: { savingsEntryId: true, scheduledAmount: true, carriedAmount: true },
-        }),
-      ])
-      expOccMap = new Map(expOccs.map((o) => [o.expenseId, o]))
-      savOccMap = new Map(savOccs.map((o) => [o.savingsEntryId, o]))
-    }
+    const obligation = budgetModel === 'PAY_NO_PAY'
+      ? await loadMonthObligations(activeBudgetYear.id, now.getFullYear(), now.getMonth() + 1)
+      : () => undefined
 
     const expensesWithEffective = expenses.map((e) => ({
       ...e,
-      effectiveAmount: resolveEffectiveAmount(e, budgetModel, expOccMap.get(e.id)),
+      effectiveAmount: resolveEffectiveAmount(e, budgetModel, obligation('expense', e.id)),
     }))
     const savingsWithEffective = savingsEntries.map((s) => ({
       ...s,
-      effectiveAmount: resolveEffectiveAmount(s, budgetModel, savOccMap.get(s.id)),
+      effectiveAmount: resolveEffectiveAmount(s, budgetModel, obligation('savings', s.id)),
     }))
 
     const { shared: sharedPool, individual: individualOwedMap, custom: customExpensesMap } = partitionByOwnership(expensesWithEffective, (e) => e.effectiveAmount)
@@ -335,12 +328,12 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     const warnings = {
       expensesExceedIncome: totalMonthlyExpenses > totalMonthlyIncome && totalMonthlyIncome > 0,
       noSavings: savingsEntries.length === 0,
-      uncategorisedExpenses: false,
       unnamedSimulations: unnamedSimulations > 0,
     }
 
     return reply.send({
       budgetYear: { id: activeBudgetYear.id, year: activeBudgetYear.year, status: activeBudgetYear.status },
+      ...yearEnd,
       income: { totalMonthly: totalMonthlyIncome.toFixed(2), members: incomeMembers },
       expenses: {
         totalMonthly: totalMonthlyExpenses.toFixed(2),

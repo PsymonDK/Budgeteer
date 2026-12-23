@@ -22,7 +22,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export function ReminderActionPage() {
   const { token = '' } = useParams<{ token: string }>()
   const fmt = useFmt()
-  const { data, isLoading } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['reminder-action', token],
     queryFn: async () => (await api.get<ActionInfo>(`/reminder-actions/${token}`)).data,
     retry: false,
@@ -40,7 +40,12 @@ export function ReminderActionPage() {
       <div className="w-full max-w-md">
         <div className="flex justify-center mb-6"><BrandMark /></div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 space-y-4" aria-live="polite">
-          {isLoading || !data ? (
+          {isError ? (
+            <>
+              <Outcome icon="warn" title="The link couldn't be checked">Budgeteer didn't answer. Nothing has been changed.</Outcome>
+              <button type="button" onClick={() => void refetch()} className="text-sm text-amber-400 hover:text-amber-300">Try again</button>
+            </>
+          ) : !data ? (
             <p className="text-sm text-gray-400">Checking the link…</p>
           ) : markMutation.isSuccess ? (
             <Outcome icon="ok" title={markMutation.data.data.outcome === 'MARKED' ? 'Marked as paid' : 'Already paid'}>

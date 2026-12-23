@@ -10,6 +10,11 @@ export function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
+/** True when a stored date falls after this month; salaries and jobs count from the month they start in. */
+export function isUpcoming(iso: string) {
+  return iso.slice(0, 7) > toLocalISODate().slice(0, 7)
+}
+
 export function toDateInput(iso: string) {
   return iso.slice(0, 10)
 }
@@ -25,15 +30,16 @@ export const emptyDeductionOverrides = (): DeductionOverrides => ({ amBidragAmou
 
 // ── Request payload builders ──────────────────────────────────────────────────
 
+/** Emptied fields are sent as null: the API leaves a field that is missing from an update unchanged. */
 export function buildTaxCardPayload(data: TaxCardForm) {
   return {
     effectiveFrom: data.effectiveFrom,
     traekprocent: parseFloat(data.traekprocent),
     personfradragMonthly: parseFloat(data.personfradragMonthly),
-    municipality: data.municipality || undefined,
-    pensionEmployeePct: data.pensionEmployeePct ? parseFloat(data.pensionEmployeePct) : undefined,
-    pensionEmployerPct: data.pensionEmployerPct ? parseFloat(data.pensionEmployerPct) : undefined,
-    atpAmount: data.atpAmount ? parseFloat(data.atpAmount) : undefined,
+    municipality: data.municipality || null,
+    pensionEmployeePct: data.pensionEmployeePct ? parseFloat(data.pensionEmployeePct) : null,
+    pensionEmployerPct: data.pensionEmployerPct ? parseFloat(data.pensionEmployerPct) : null,
+    atpAmount: data.atpAmount ? parseFloat(data.atpAmount) : null,
     bruttoItems: data.bruttoItems.filter((i) => i.label && i.monthlyAmount).map((i) => ({ label: i.label, monthlyAmount: parseFloat(i.monthlyAmount) })),
   }
 }
@@ -82,6 +88,13 @@ export function deductionSubmission(grossAmount: string, netAmount: string, dedu
     ? (hasManualOverride ? computeManualNet(parseFloat(grossAmount), liveCalc, deductionOverrides) : liveCalc.net)
     : parseFloat(netAmount)
   return { net, deductionPayload }
+}
+
+/** The tax card in effect on a date (YYYY-MM-DD), like the API picks it; null before the first card. */
+export function taxCardAt<T extends { effectiveFrom: string }>(cards: T[], date: string): T | null {
+  return cards
+    .filter((c) => c.effectiveFrom.slice(0, 10) <= date)
+    .reduce<T | null>((best, c) => (!best || c.effectiveFrom > best.effectiveFrom ? c : best), null)
 }
 
 /** Preview input for calcDanishDeductions from a job's active tax card. */

@@ -6,7 +6,7 @@ import {
 } from 'recharts'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
-import { ENTITY, chartChrome, legendInOrder } from '../../lib/charts'
+import { ENTITY, axisAmount, chartChrome, legendInOrder } from '../../lib/charts'
 import { toLocalISOMonth } from '../../lib/dates'
 import { segmentGroupPlain, segmentBtnSolid } from '../../lib/styles'
 import type { Granularity, HistoryBucket } from './types'
@@ -45,13 +45,13 @@ export function IncomeHistoryChart({ targetUserId, fmt }: IncomeHistoryChartProp
         <h2 className="text-base font-semibold">Income History</h2>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs text-gray-400">From</label>
-            <input type="month" value={histFrom} onChange={(e) => setHistFrom(e.target.value)}
+            <label htmlFor="income-history-chart-from" className="text-xs text-gray-400">From</label>
+            <input id="income-history-chart-from" type="month" value={histFrom} onChange={(e) => setHistFrom(e.target.value)}
               className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:ring-1 focus:ring-amber-400" />
           </div>
           <div className="flex items-center gap-2">
-            <label className="text-xs text-gray-400">To</label>
-            <input type="month" value={histTo} onChange={(e) => setHistTo(e.target.value)}
+            <label htmlFor="income-history-chart-to" className="text-xs text-gray-400">To</label>
+            <input id="income-history-chart-to" type="month" value={histTo} onChange={(e) => setHistTo(e.target.value)}
               className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm text-white focus:outline-none focus:ring-1 focus:ring-amber-400" />
           </div>
           <div className={segmentGroupPlain}>
@@ -72,13 +72,13 @@ export function IncomeHistoryChart({ targetUserId, fmt }: IncomeHistoryChartProp
       </div>
 
       {chartData.length === 0 ? (
-        <div className="h-48 flex items-center justify-center text-gray-600 text-sm">No data for selected period</div>
+        <div className="h-48 flex items-center justify-center text-gray-500 text-sm">No data for selected period</div>
       ) : (
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
             <CartesianGrid {...chartChrome.grid} />
             <XAxis dataKey="period" tick={chartChrome.tick} />
-            <YAxis tick={chartChrome.tick} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+            <YAxis tick={chartChrome.tick} tickFormatter={axisAmount} />
             <Tooltip
               contentStyle={chartChrome.tooltip.contentStyle}
               labelStyle={chartChrome.tooltip.labelStyle}
@@ -86,8 +86,8 @@ export function IncomeHistoryChart({ targetUserId, fmt }: IncomeHistoryChartProp
               formatter={(value) => fmt(Number(value))}
             />
             <Legend wrapperStyle={chartChrome.legend} itemSorter={legendInOrder(['bonuses', 'gross', 'net'])} />
-            <Bar dataKey="bonuses" name="Bonuses" fill={ENTITY.bonuses} opacity={0.7} radius={[3, 3, 0, 0]} />
-            <Line type="monotone" dataKey={showGross ? 'gross' : 'net'} name={showGross ? 'Gross income' : 'Net income'} stroke={ENTITY.income} strokeWidth={2} dot={false} />
+            <Bar isAnimationActive={false} dataKey="bonuses" name="Bonuses" fill={ENTITY.bonuses} opacity={0.7} radius={[3, 3, 0, 0]} />
+            <Line isAnimationActive={false} type="monotone" dataKey={showGross ? 'gross' : 'net'} name={showGross ? 'Gross income' : 'Net income'} stroke={ENTITY.income} strokeWidth={2} dot={false} />
           </ComposedChart>
         </ResponsiveContainer>
       )}

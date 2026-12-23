@@ -37,7 +37,7 @@ export function SavingsTable({
       cell: (e) => (
         <span className="flex items-center gap-2 flex-wrap text-white">
           {e.label}
-          {e.notes && <span className="text-gray-600 text-xs" title={e.notes}>📝</span>}
+          {e.notes && <span className="text-gray-500 text-xs" title={e.notes}>📝</span>}
         </span>
       ),
       footer: <>Total{isFiltered ? ' (filtered)' : ''} — {entries.length} {entries.length === 1 ? 'entry' : 'entries'}</>,
@@ -49,7 +49,7 @@ export function SavingsTable({
           {e.category.icon && <CategoryIcon name={e.category.icon} size={14} className="text-gray-500 shrink-0" />}
           {e.category.name}
         </span>
-      ) : <span className="text-gray-600">—</span>,
+      ) : <span className="text-gray-500">—</span>,
       summary: (e) => e.category?.name,
     },
     {

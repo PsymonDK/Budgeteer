@@ -3,7 +3,7 @@ import {
   Legend, ResponsiveContainer, Dot,
 } from 'recharts'
 import { SankeyChart } from '../../components/SankeyChart'
-import { CHART, chartChrome, legendInOrder, personColor } from '../../lib/charts'
+import { CHART, axisAmount, chartChrome, legendInOrder, personColor } from '../../lib/charts'
 import { segmentGroupPlain, segmentBtnSolid } from '../../lib/styles'
 import type { IncomeSankeyData, IncomeTrend } from './types'
 
@@ -87,7 +87,7 @@ export function IncomeTrendCard({ incomeTrend, showGross, setShowGross, fmt }: I
           <LineChart data={chartData} margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid {...chartChrome.grid} />
             <XAxis dataKey="month" tick={chartChrome.tick} />
-            <YAxis tick={chartChrome.tick} />
+            <YAxis tick={chartChrome.tick} tickFormatter={axisAmount} />
             <RechartsTooltip
               contentStyle={chartChrome.tooltip.contentStyle}
               labelStyle={chartChrome.tooltip.labelStyle}
@@ -97,6 +97,7 @@ export function IncomeTrendCard({ incomeTrend, showGross, setShowGross, fmt }: I
               itemSorter={legendInOrder([...incomeTrend.jobs.map((job) => job.name), 'total'])} />
             {incomeTrend.jobs.map((job, i) => (
               <Line
+                isAnimationActive={false}
                 key={job.id}
                 type="monotone"
                 dataKey={job.name}
@@ -131,7 +132,7 @@ export function IncomeTrendCard({ incomeTrend, showGross, setShowGross, fmt }: I
                 }}
               />
             ))}
-            <Line type="monotone" dataKey="total" stroke={CHART.text} strokeWidth={2} strokeDasharray="5 5" dot={false} name="Total" />
+            <Line isAnimationActive={false} type="monotone" dataKey="total" stroke={CHART.text} strokeWidth={2} strokeDasharray="5 5" dot={false} name="Total" />
           </LineChart>
         </ResponsiveContainer>
       ) : (

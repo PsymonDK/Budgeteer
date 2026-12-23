@@ -19,6 +19,7 @@ import { expenseRoutes } from './routes/expenses'
 import { jobRoutes } from './routes/jobs'
 import { dashboardRoutes } from './routes/dashboard'
 import { compareRoutes } from './routes/compare'
+import { forecastRoutes } from './routes/forecast'
 import { savingsRoutes } from './routes/savings'
 import { currencyRoutes } from './routes/currencies'
 import { profileRoutes } from './routes/profile'
@@ -41,7 +42,7 @@ import { runBudgetYearLifecycle } from './lib/budgetYearLifecycle'
 import { purgeRefreshTokens } from './lib/sessions'
 import { runTransferAutoPay } from './lib/transferAutoPay'
 import { prisma } from './lib/prisma'
-import { toErrorResponse } from './lib/errors'
+import { toErrorResponse, withErrorCode } from './lib/errors'
 
 // The product version lives in the repo-root package.json (copied into the image)
 const VERSION = readProductVersion()
@@ -67,9 +68,12 @@ app.setErrorHandler((error, request, reply) => {
   return reply.status(statusCode).send(body)
 })
 
+app.addHook('preSerialization', async (_request, reply, payload) => withErrorCode(reply.statusCode, payload))
+
 const rateLimitEnabled = process.env.API_RATE_LIMIT_ENABLED !== 'false'
-const rateLimitMax = Number(process.env.API_RATE_LIMIT_MAX ?? 200)
-const rateLimitWindow = process.env.API_RATE_LIMIT_WINDOW ?? '15 minutes'
+const DEFAULT_RATE_LIMIT_MAX = 1000
+const rateLimitMax = Number(process.env.API_RATE_LIMIT_MAX || DEFAULT_RATE_LIMIT_MAX)
+const rateLimitWindow = process.env.API_RATE_LIMIT_WINDOW || '15 minutes'
 
 // Plugins
 app.register(cors, {
@@ -90,8 +94,19 @@ app.register(helmet)
 // produce many same-origin API calls through one local/proxy address.
 if (rateLimitEnabled) {
   app.register(rateLimit, {
-    max: Number.isFinite(rateLimitMax) && rateLimitMax > 0 ? rateLimitMax : 200,
+    max: Number.isFinite(rateLimitMax) && rateLimitMax > 0 ? rateLimitMax : DEFAULT_RATE_LIMIT_MAX,
     timeWindow: rateLimitWindow,
+    // Per signed-in user, so a household behind one address doesn't share a limit.
+    // Requests without a valid token count per address (login and refresh always do).
+    keyGenerator: (request) => {
+      const token = request.headers.authorization?.replace(/^Bearer /, '')
+      if (!token) return request.ip
+      try {
+        return `user:${app.jwt.verify<{ sub: string }>(token).sub}`
+      } catch {
+        return request.ip
+      }
+    },
   })
 } else {
   app.log.warn('API rate limiting disabled by API_RATE_LIMIT_ENABLED=false')
@@ -119,6 +134,7 @@ app.register(expenseRoutes)
 app.register(jobRoutes)
 app.register(dashboardRoutes)
 app.register(compareRoutes)
+app.register(forecastRoutes)
 app.register(savingsRoutes)
 app.register(currencyRoutes)
 app.register(profileRoutes)

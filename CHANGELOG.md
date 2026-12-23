@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Missing next year's budget (#287)** — in December the household dashboard says so when there is no budget for next year yet, with a link to Budget years. After New Year it explains what's missing instead of only "No active budget year".
+- **Forecast (#283)** — a new Forecast page under "Plan & look back" shows a future year month by month with the income that applies in each month. Enter a raise, a new job, a one-month payslip or a bonus with a future date on the income page, and the forecast shows from which month it changes each member's share of the household's expenses, what each member pays and has left, and the household's surplus. A budget year uses one salary for the whole year, so it couldn't show this. The forecast uses the future year's own budget once it has entries and otherwise projects the current one; any budget or simulation can be picked instead. It warns about your own jobs that aren't allocated to the household. Nothing is stored. New endpoint: `GET /households/:id/forecast`.
+
+### Changed
+- **Monthly transfer includes savings (#290)** — on Average and Forward-looking budgets the transfer now covers savings as well as expenses, like Pay/No-pay already did, so the members' shares add up to it. The transfer amount goes up by your monthly savings from the current month on.
+- **Danish tax estimate without the extra top tax (#291)** — the estimate added 15% above 49,075 DKK a month (the 2024 rule) on top of the tax card's percentage, which already includes top tax, so net pay was too low for high salaries. Net pay already stored is only updated when you save the job's tax card again; compare the result with a payslip.
+- **API request limit (#293)** — the default is now 1,000 requests per 15 minutes for each signed-in user, instead of 200 for everyone behind one address, and pages reuse data for half a minute instead of loading it again on every visit. If you set `API_RATE_LIMIT_MAX=200` yourself, raise it.
+- **Overview (#294)** — the personal start page is called Overview, as in the menu, and leads with net income, which is what the surplus is based on; gross is listed below. Browser tabs show the page and household name.
+
+### Fixed
+- **Unpaid December payments after New Year (#287)** — payments still open when the year closes can be marked paid until 31 March. They stay in the reminders and show on the dashboard as "Still open from 2026", Mark-as-paid links keep working, and automatic transfers missed over New Year are caught up. Pay/No-pay no longer closes unpaid manual December items. Everything else in a closed year stays read-only.
+- **Edits that weren't saved (#288)** — changing an expense, savings entry or bonus from a foreign currency back to the base currency now sticks, and emptying a field (notes, period, employer, job end date, tax card fields, override note) clears it instead of silently keeping the old value. A savings entry without a category can be edited again.
+- **Shares and transfers that didn't match (#290)** — on Pay/No-pay budgets the members' shares no longer count payments that aren't due that month, or a month's average once a payment is ticked off. Months that have passed keep the transfer that was planned for them instead of being rewritten when the budget changes.
+- **Net pay you typed yourself (#291)** — net pay entered without a tax card for that date is kept as typed when a tax card is added later. Older records that the budget already recalculated now show the same amount in the salary list once the tax card is saved, and the preview uses the tax card in effect on the chosen date, like the saved result.
+- **Unexpected sign-outs (#292)** — when the reply to a session refresh gets lost (weak signal, a phone going to sleep), the app can try again for a day instead of being signed out. If a used refresh token does turn up again, only that device's session ends, not every device you're signed in on. Logging out also ends any leftover session of that device.
+- **Failed loads no longer look like an empty budget (#289)** — when part of a page can't be loaded, the page says so and offers Try again, instead of showing messages such as 'No expenses yet'. A page that crashes, or can't be downloaded after an update, shows a message with a Reload button instead of a blank screen.
+- **Phone layouts, charts and Compare (#294)** — History shows the surplus on phones, budget year actions sit under each year instead of off-screen, and income flow labels no longer overlap. Compare shows a minus for decreases and lists every expense when several share a name and category. The expense calendar names the currency once and marks yearly expenses without a month. Chart axes show half thousands and charts draw at once.
+- **Accessibility (#295)** — form labels are connected to their fields, so clicking a label works and screen readers name the field. Secondary text and the Retire, Promote and Delete actions are easier to read in both themes, and checkboxes and small buttons are easier to hit, larger still on touch screens.
+- **Time zone (#287)** — the standard Docker setup ran in UTC, so days, months and budget years changed one or two hours late. It now uses Danish time; set `TZ` for another zone.
+- **Payslip upload (#299)** — payslip files up to 10 MB can be read; larger than about 750 kB failed before.
+- **Exchange rates (#298)** — a rate set by an administrator updates the budgets that use it at once, and the daily update no longer removes rates for currencies it doesn't know. The hint about which way round to enter a rate was wrong, and currencies without a rate can't be picked any more.
+- **Profile settings (#300)** — the budget warning switches now hide those warnings. The preferred currency and uncategorised expenses settings are gone, as they never did anything.
+- **Input checks (#297)** — an entry can be edited when its account belongs to another member or its owner has left, a first month after the last month is refused, administrators can't lock themselves out, and every error carries a code.
+- **Share of the transfer (#290)** — with an automatic transfer, the dashboard could show this month's transfer next to your share of another month's. Both are now for the same month.
+- **Copied budget years keep their income allocations (#285)** — copying a year or creating a simulation left out the income allocations, so the copy showed no income and split shared costs evenly, also once it became the active year on 1 January. The allocations of the household's current members are now copied too. Years that were already copied are not changed.
+- **Planned salaries no longer show as current (#283)** — adding a salary record with a future date made the job card on the income page show it as today's salary. The card now shows the salary that applies this month and the next planned one below it, and future records and jobs are marked "Upcoming". `GET /users/:id/jobs` returns the planned one as `upcomingSalary`.
+
+### Security
+- **Updated packages (#296)** — security updates for the packages Budgeteer uses, from 37 known problems to 6. The rest are in Prisma's command-line tool and in the file server's own dependencies, and wait for new versions of those.
+
 ## [0.59.0] - 2026-09-30 — Payment reminders, installable app and Chart & Ledger look
 
 ### Added

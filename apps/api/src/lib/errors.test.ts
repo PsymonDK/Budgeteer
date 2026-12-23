@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toErrorResponse } from './errors'
+import { toErrorResponse, withErrorCode } from './errors'
 
 function prismaKnown(code: string) {
   return Object.assign(new Error('\nInvalid `prisma.x.update()` invocation in /app/src/routes/x.ts:12'), {
@@ -7,6 +7,21 @@ function prismaKnown(code: string) {
     code,
   })
 }
+
+describe('withErrorCode', () => {
+  it('adds a code that fits the status when a route gave none', () => {
+    expect(withErrorCode(403, { error: 'Forbidden' })).toEqual({ error: 'Forbidden', code: 'FORBIDDEN' })
+    expect(withErrorCode(422, { error: 'No' })).toEqual({ error: 'No', code: 'BAD_REQUEST' })
+  })
+
+  it('leaves named codes, successes and other bodies alone', () => {
+    const named = { error: 'x', code: 'LINK_USED' }
+    expect(withErrorCode(410, named)).toBe(named)
+    const ok = { error: 'last run failed' }
+    expect(withErrorCode(200, ok)).toBe(ok)
+    expect(withErrorCode(404, null)).toBeNull()
+  })
+})
 
 describe('toErrorResponse', () => {
   it('maps Prisma record-not-found to 404', () => {

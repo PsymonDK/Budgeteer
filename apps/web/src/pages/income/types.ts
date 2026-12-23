@@ -34,6 +34,7 @@ export interface MonthlyOverride {
   pensionEmployerAmount: string | null
   atpAmount: string | null
   bruttoDeductionAmount: string | null
+  payslipLines: { label: string; amount: number; isCalculated: boolean }[] | null
   deductionsSource: string | null
   createdAt: string
 }
@@ -87,7 +88,10 @@ export interface Job {
   startDate: string
   endDate: string | null
   isActive: boolean
+  /** The salary that applies this month */
   latestSalary: SalaryRecord | null
+  /** The next planned salary, effective after this month */
+  upcomingSalary: SalaryRecord | null
   upcomingBonusCount: number
   allocations: JobAllocation[]
 }

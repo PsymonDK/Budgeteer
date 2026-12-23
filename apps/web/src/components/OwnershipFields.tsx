@@ -27,8 +27,8 @@ export function OwnershipFields({ members, value, onChange }: OwnershipFieldsPro
   return (
     <>
       <div>
-        <label className="block text-xs font-medium text-gray-400 mb-1">Ownership</label>
-        <select
+        <label htmlFor="ownership-fields-ownership" className="block text-xs font-medium text-gray-400 mb-1">Ownership</label>
+        <select id="ownership-fields-ownership"
           value={value.ownership}
           onChange={(e) => onChange({ ownership: e.target.value as Ownership, ownedByUserId: null, customSplits: [] })}
           className={inputClass}
@@ -40,8 +40,8 @@ export function OwnershipFields({ members, value, onChange }: OwnershipFieldsPro
       </div>
       {value.ownership === 'INDIVIDUAL' && (
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Assigned to</label>
-          <select
+          <label htmlFor="ownership-fields-assigned-to" className="block text-xs font-medium text-gray-400 mb-1">Assigned to</label>
+          <select id="ownership-fields-assigned-to"
             value={value.ownedByUserId ?? ''}
             onChange={(e) => onChange({ ...value, ownedByUserId: e.target.value || null })}
             required
@@ -56,14 +56,14 @@ export function OwnershipFields({ members, value, onChange }: OwnershipFieldsPro
       )}
       {value.ownership === 'CUSTOM' && (
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-2">Custom split %</label>
+          <label htmlFor="ownership-fields-custom-split" className="block text-xs font-medium text-gray-400 mb-2">Custom split %</label>
           <div className="space-y-2">
             {members.map((m) => {
               const split = value.customSplits.find((s) => s.userId === m.userId)
               return (
                 <div key={m.userId} className="flex items-center gap-3">
                   <span className="text-sm text-gray-300 flex-1">{m.user.name}</span>
-                  <input
+                  <input id="ownership-fields-custom-split"
                     type="number"
                     min="0"
                     max="100"

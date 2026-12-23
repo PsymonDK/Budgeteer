@@ -67,7 +67,7 @@ export function ExpensesTable({
             {rangeLabel && (
               <span className="text-xs bg-gray-700/60 text-gray-400 border border-gray-600/50 px-2 py-0.5 rounded-full">{rangeLabel}</span>
             )}
-            {e.notes && <span className="text-gray-600 text-xs" title={e.notes}>📝</span>}
+            {e.notes && <span className="text-gray-500 text-xs" title={e.notes}>📝</span>}
           </span>
         )
       },

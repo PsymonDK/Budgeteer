@@ -38,7 +38,7 @@ export function BonusesTab({ jobs, allJobsBonuses, fmt, bonusEditor }: BonusesTa
                 </div>
 
                 {bonuses.length === 0 ? (
-                  <p className="text-gray-600 text-sm">No bonuses for this job.</p>
+                  <p className="text-gray-500 text-sm">No bonuses for this job.</p>
                 ) : (
                   <div className="overflow-x-auto">
                   <table className="w-full text-sm min-w-[560px]">
@@ -72,7 +72,7 @@ export function BonusesTab({ jobs, allJobsBonuses, fmt, bonusEditor }: BonusesTa
                               <button onClick={() => openEditBonus(b)}
                                 className="text-xs text-gray-400 hover:text-white transition-colors">Edit</button>
                               <button onClick={() => setConfirmDeleteBonus({ jobId: job.id, bonusId: b.id })}
-                                className="text-xs text-red-500 hover:text-red-400 transition-colors">Delete</button>
+                                className="text-xs text-red-400 hover:text-red-300 transition-colors">Delete</button>
                             </div>
                           </td>
                         </tr>

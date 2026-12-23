@@ -173,7 +173,7 @@ export function MembersSection({ householdId: id, household, isAdmin, me }: Memb
                           <button
                             onClick={() => setConfirmRemove(m)}
                             disabled={removeMemberMutation.isPending}
-                            className="text-xs text-red-500 hover:text-red-400 transition-colors disabled:opacity-50"
+                            className="text-xs text-red-400 hover:text-red-300 transition-colors disabled:opacity-50"
                           >
                             Remove
                           </button>
@@ -194,8 +194,8 @@ export function MembersSection({ householdId: id, household, isAdmin, me }: Memb
         <Modal title="Add member" onClose={() => setShowAddMember(false)}>
           <form onSubmit={handleAddMember} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">User</label>
-              <select
+              <label htmlFor="members-section-user" className="block text-sm font-medium text-gray-300 mb-1">User</label>
+              <select id="members-section-user"
                 value={addUserId}
                 onChange={(e) => setAddUserId(e.target.value)}
                 required
@@ -210,8 +210,8 @@ export function MembersSection({ householdId: id, household, isAdmin, me }: Memb
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Role</label>
-              <select
+              <label htmlFor="members-section-role" className="block text-sm font-medium text-gray-300 mb-1">Role</label>
+              <select id="members-section-role"
                 value={addRole}
                 onChange={(e) => setAddRole(e.target.value as 'ADMIN' | 'MEMBER')}
                 className={inputClass}

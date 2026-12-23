@@ -18,8 +18,8 @@ export function CreateYearModal({ year, setYear, error, pending, onSubmit, onClo
     <Modal title="New budget year" onClose={onClose} size="sm">
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Year</label>
-          <input
+          <label htmlFor="budget-year-dialogs-year" className="block text-xs font-medium text-gray-400 mb-1">Year</label>
+          <input id="budget-year-dialogs-year"
             type="number"
             value={year}
             onChange={(e) => setYear(e.target.value)}
@@ -63,11 +63,11 @@ interface NewSimulationModalProps extends FormDialogBase {
 export function NewSimulationModal({ regularYears, sourceId, setSourceId, name, setName, error, pending, onSubmit, onClose }: NewSimulationModalProps) {
   return (
     <Modal title="New simulation" onClose={onClose}>
-      <p className="text-gray-400 text-sm mb-4">Copies expenses and savings from an existing year into a new simulation.</p>
+      <p className="text-gray-400 text-sm mb-4">Copies expenses, savings and income allocations from an existing year into a new simulation.</p>
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Copy from</label>
-          <select
+          <label htmlFor="budget-year-dialogs-copy-from" className="block text-xs font-medium text-gray-400 mb-1">Copy from</label>
+          <select id="budget-year-dialogs-copy-from"
             value={sourceId}
             onChange={(e) => setSourceId(e.target.value)}
             required
@@ -81,8 +81,8 @@ export function NewSimulationModal({ regularYears, sourceId, setSourceId, name, 
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Simulation name</label>
-          <input
+          <label htmlFor="budget-year-dialogs-simulation-name" className="block text-xs font-medium text-gray-400 mb-1">Simulation name</label>
+          <input id="budget-year-dialogs-simulation-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -130,7 +130,7 @@ export function CopyYearModal({ source: copySource, mode: copyMode, setMode: set
       title={`Copy ${copySource.year}${copySource.simulationName ? ` — ${copySource.simulationName}` : ''}`}
       onClose={onClose}
     >
-      <p className="text-gray-400 text-sm mb-4">Copies all expenses and savings entries. Income allocations are not copied.</p>
+      <p className="text-gray-400 text-sm mb-4">Copies all expenses, savings entries and income allocations.</p>
       <form onSubmit={onSubmit} className="space-y-4">
         {/* Mode toggle */}
         <div className="flex rounded-lg overflow-hidden border border-gray-700 text-sm font-medium">
@@ -152,8 +152,8 @@ export function CopyYearModal({ source: copySource, mode: copyMode, setMode: set
 
         {copyMode === 'year' ? (
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Target year</label>
-            <input
+            <label htmlFor="budget-year-dialogs-target-year" className="block text-xs font-medium text-gray-400 mb-1">Target year</label>
+            <input id="budget-year-dialogs-target-year"
               type="number"
               value={copyYear}
               onChange={(e) => setCopyYear(e.target.value)}
@@ -166,8 +166,8 @@ export function CopyYearModal({ source: copySource, mode: copyMode, setMode: set
           </div>
         ) : (
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Simulation name</label>
-            <input
+            <label htmlFor="budget-year-dialogs-simulation-name-2" className="block text-xs font-medium text-gray-400 mb-1">Simulation name</label>
+            <input id="budget-year-dialogs-simulation-name-2"
               type="text"
               value={copySimName}
               onChange={(e) => setCopySimName(e.target.value)}
@@ -206,8 +206,8 @@ export function RenameSimulationModal({ value, setValue, error, pending, onSubmi
     <Modal title="Rename simulation" onClose={onClose} size="sm">
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-gray-400 mb-1">Name</label>
-          <input
+          <label htmlFor="budget-year-dialogs-name" className="block text-xs font-medium text-gray-400 mb-1">Name</label>
+          <input id="budget-year-dialogs-name"
             type="text"
             value={value}
             onChange={(e) => setValue(e.target.value)}

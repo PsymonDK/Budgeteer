@@ -18,13 +18,12 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { AccountFilterChips, accountsIn } from '../../components/entries/AccountFilterChips'
 import { BulkSelectionBar } from '../../components/entries/RowSelection'
 import { BulkEditModal, emptyBulkForm, type BulkEditForm } from '../../components/entries/BulkEditModal'
-import { dueDayPayload } from '../../components/entries/DueDayField'
 import { useRowSelection } from '../../hooks/useRowSelection'
 import { useAddFromQuery } from '../../hooks/useAddFromQuery'
 import { primaryBtnSm, secondaryBtn, segmentGroup, segmentBtn } from '../../lib/styles'
 import { useFmt, useBaseCurrency } from '../../hooks/useFmt'
 import { getApiError } from '../../lib/apiError'
-import { emptyForm, filterAndSortExpenses, formFromExpense } from './helpers'
+import { emptyForm, expensePayload, filterAndSortExpenses, formFromExpense } from './helpers'
 import { ExpensesTable } from './ExpensesTable'
 import { ExpenseDetail } from './ExpenseDetail'
 import { ListWithDetail, useDetailSelection } from '../../components/DetailPane'
@@ -68,7 +67,7 @@ export function ExpensesPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: budgetYears = [], isLoading: yearsLoading } = useBudgetYears(householdId)
+  const { data: budgetYears = [], isLoading: yearsLoading, isLoadingError: yearsFailed } = useBudgetYears(householdId)
 
   // Respect ?budgetYearId param; otherwise default to active year or most recent
   const [selectedYearId, setSelectedYearId] = useState<string | null>(requestedYearId)
@@ -79,7 +78,7 @@ export function ExpensesPage() {
   ) ?? null
   const isReadOnly = activeBudgetYear?.status === 'RETIRED'
 
-  const { data: expenses = [], isLoading: expensesLoading } = useQuery<Expense[]>({
+  const { data: expenses = [], isLoading: expensesLoading, isLoadingError: expensesFailed } = useQuery<Expense[]>({
     queryKey: qk.expenses(activeBudgetYear?.id),
     queryFn: async () =>
       (await api.get<Expense[]>(`/budget-years/${activeBudgetYear!.id}/expenses`)).data,
@@ -149,18 +148,8 @@ export function ExpensesPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: (data: ExpenseForm & { frequencyPeriod?: string; notes?: string }) =>
-      api.post<Expense>(`/budget-years/${activeBudgetYear!.id}/expenses`, {
-        ...data,
-        amount: parseFloat(data.amount),
-        currencyCode: data.currencyCode !== baseCurrency ? data.currencyCode : undefined,
-        ownership: data.ownership,
-        ownedByUserId: data.ownership === 'INDIVIDUAL' ? data.ownedByUserId : undefined,
-        customSplits: data.ownership === 'CUSTOM'
-          ? data.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
-          : undefined,
-        accountId: data.accountId || null,
-      }),
+    mutationFn: (data: ExpenseForm) =>
+      api.post<Expense>(`/budget-years/${activeBudgetYear!.id}/expenses`, expensePayload(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.expenses(activeBudgetYear?.id) })
       setShowAdd(false)
@@ -176,18 +165,8 @@ export function ExpensesPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: (data: ExpenseForm & { frequencyPeriod?: string; notes?: string }) =>
-      api.put<Expense>(`/budget-years/${activeBudgetYear!.id}/expenses/${editingExpense!.id}`, {
-        ...data,
-        amount: parseFloat(data.amount),
-        currencyCode: data.currencyCode !== baseCurrency ? data.currencyCode : undefined,
-        ownership: data.ownership,
-        ownedByUserId: data.ownership === 'INDIVIDUAL' ? data.ownedByUserId : undefined,
-        customSplits: data.ownership === 'CUSTOM'
-          ? data.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
-          : undefined,
-        accountId: data.accountId || null,
-      }),
+    mutationFn: (data: ExpenseForm) =>
+      api.put<Expense>(`/budget-years/${activeBudgetYear!.id}/expenses/${editingExpense!.id}`, expensePayload(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.expenses(activeBudgetYear?.id) })
       setEditingExpense(null)
@@ -292,16 +271,8 @@ export function ExpensesPage() {
         return
       }
     }
-    const payload = {
-      ...form,
-      frequencyPeriod: form.frequencyPeriod || undefined,
-      startMonth: form.startMonth ? parseInt(form.startMonth, 10) : null,
-      endMonth: form.endMonth ? parseInt(form.endMonth, 10) : null,
-      dueDay: dueDayPayload(form.dueDay, form.frequency),
-      notes: form.notes || undefined,
-    } as ExpenseForm & { startMonth: number | null; endMonth: number | null; dueDay: number | null }
-    if (editingExpense) updateMutation.mutate(payload)
-    else createMutation.mutate(payload)
+    if (editingExpense) updateMutation.mutate(form)
+    else createMutation.mutate(form)
   }
 
   const isMutating = createMutation.isPending || updateMutation.isPending
@@ -320,7 +291,7 @@ export function ExpensesPage() {
           isReadOnly={isReadOnly}
         />
 
-        {yearsLoading ? (
+        {yearsFailed ? null : yearsLoading ? (
           <PageLoader />
         ) : !activeBudgetYear ? (
           /* No budget year yet */
@@ -387,7 +358,7 @@ export function ExpensesPage() {
             )}
 
             {/* Table / Calendar */}
-            {expensesLoading ? (
+            {expensesFailed ? null : expensesLoading ? (
               <PageLoader />
             ) : filtered.length === 0 ? (
               expenses.length === 0 ? (
@@ -407,7 +378,7 @@ export function ExpensesPage() {
                 />
               )
             ) : view === 'calendar' ? (
-              <ExpenseCalendar expenses={filtered} fmt={fmt} />
+              <ExpenseCalendar expenses={filtered} fmt={(v) => fmt(v, '')} currency={baseCurrency} />
             ) : (
               <ListWithDetail
                 detail={activeExpense && (

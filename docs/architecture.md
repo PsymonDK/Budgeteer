@@ -38,7 +38,7 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Page templates**: every page inside the shell renders `<Page template=…>` (`components/Page.tsx`) instead of its own `max-w-* mx-auto px-6 py-8` wrapper. The template sets width and gutters (16 → 24 → 28 → 36px across the size classes):
   - `dashboard`: household and personal dashboards — full width
   - `list`: expenses, savings, receipts, trash, categories, budget years, personal income, admin tables — full width
-  - `analysis`: history, compare, household income — full width
+  - `analysis`: history, compare, forecast, household income — full width
   - `form`: profile, household settings, change password, new receipt — 56rem, centred
 - **Container queries** (`@tailwindcss/container-queries`): components that sit in variable-width cells style themselves by their own width (`@container` + `@xl:…`), not the viewport.
 - **Dashboard widget grid** (`components/WidgetGrid.tsx`): the household and personal dashboards are a `<WidgetGrid>` of `<Widget span={{ 2, 3, 4, 6 }}>` tiles. The grid has 1 column, then 2 from 600px, 3 from 960px, 4 from 1400px and 6 from 2200px of its own width, and packs rows densely; each widget sets how many columns it spans at each count. A widget whose content renders nothing takes no cell. Widget content fills the cell height, so tiles in a row line up; long lists (the dashboard expense list) scroll inside their tile instead of stretching the row.
@@ -76,12 +76,12 @@ Self-hosted, open-source household budget tracker. Tracks recurring income and e
 - **Versioning** — the product version is the `version` in the repo-root `package.json`; the API's `/health` and the web footer read it. Bump it (and the `CHANGELOG.md` heading) when releasing.
 
 ### Runtime Configuration
-- **API rate limiting** — Fastify global rate limiting is enabled by default and controlled by `API_RATE_LIMIT_ENABLED`, `API_RATE_LIMIT_MAX`, and `API_RATE_LIMIT_WINDOW`. The Docker development stack sets `API_RATE_LIMIT_ENABLED=false` because local browser traffic can produce many same-origin API calls through one proxy/client address.
+- **API rate limiting** — Fastify global rate limiting is enabled by default and controlled by `API_RATE_LIMIT_ENABLED`, `API_RATE_LIMIT_MAX`, and `API_RATE_LIMIT_WINDOW` (default 1000 requests per 15 minutes). It counts per signed-in user, and per address without a valid token; login and refresh have their own lower per-address limits. The Docker development stack sets `API_RATE_LIMIT_ENABLED=false` because local browser traffic can produce many same-origin API calls through one proxy/client address.
 - **Container schema sync** — the API entrypoint uses `SCHEMA_SYNC_MODE` on startup. `push` runs non-destructive Prisma schema sync, `migrate` runs committed migrations (the image ships `prisma/migrations`), `skip` leaves the database untouched, and `force-push` is the explicit opt-in for Prisma `--accept-data-loss`. Because `db push` skips the SQL in migrations, `push` and `force-push` first run `docker/db-push-prepare.sql` (via `prisma db execute`). It repeats the data steps of migrations that move data out of a column before dropping it, each guarded so it only runs while needed. A migration that drops or transforms a column holding user data must add its data step there, or push installs will stop at startup (push) or lose the data (force-push). The Docker image runs the precompiled seed script at startup instead of keeping `ts-node` and TypeScript in the runtime layer.
 - **Migration history** — `prisma/migrations/` starts from a single `20260928000000_baseline` migration generated from the full schema (earlier incremental migrations could not build a fresh database). CI applies all migrations to an empty Postgres and fails if they drift from `schema.prisma`. An existing database that was kept in sync with `push` can switch to `migrate` by marking the baseline as applied once: `npx prisma migrate resolve --applied 20260928000000_baseline`.
 - **Client IP / proxies** — Fastify trusts `X-Forwarded-For` from `TRUST_PROXY` (default `loopback,uniquelocal`: loopback and private networks, i.e. the nginx container and any LAN reverse proxy in front of it). nginx forwards `X-Forwarded-For`/`X-Real-IP`, so rate limits apply per real client instead of to the whole instance. Clients on private networks can set the header themselves; set `TRUST_PROXY` to the proxy's exact address (or `false`) to rule that out.
 - **Image builds behind TLS-intercepting proxies** — both Dockerfiles accept an optional BuildKit secret `extra_ca` (a PEM root CA) used only during `npm ci`, `apk add` and Prisma engine downloads; it is never written to an image layer. Certificate verification is never disabled. The API image fetches Prisma's schema engine at build time, so container start needs no network access.
-- **API error responses** — a global Fastify error handler (`apps/api/src/lib/errors.ts`) maps Prisma not-found/unique/foreign-key errors to 404/409, keeps 4xx framework errors (validation, rate limit, body parsing), and returns a generic `{ error, code: "INTERNAL_ERROR" }` for anything else so internals never reach the client.
+- **API error responses** — a global Fastify error handler (`apps/api/src/lib/errors.ts`) maps Prisma not-found/unique/foreign-key errors to 404/409, keeps 4xx framework errors (validation, rate limit, body parsing), and returns a generic `{ error, code: "INTERNAL_ERROR" }` for anything else so internals never reach the client. A `preSerialization` hook (`withErrorCode`) adds a `code` that fits the status to error replies whose route names none.
 
 ---
 
@@ -120,6 +120,7 @@ budgeteer/
 
 **user_preferences** — per-user settings (1:1 with user)
 - userId, defaultHouseholdId, preferredCurrency, notifyOverAllocation, notifyExpensesExceedIncome, notifyNoSavings, notifyUncategorised, showDashboardSparklines
+- The first three `notify…` switches hide the matching warning for that user; `preferredCurrency` and `notifyUncategorised` are stored but no longer offered (amounts are always in the base currency, and every expense has a category)
 - Payment reminders: reminderInApp, reminderEmail, reminderEmailAddress (nullable; null = login email), reminderWebhook, reminderWebhookUrl (nullable), reminderWebhookFormat (`NTFY` | `JSON`), reminderWebhookSecretEncrypted (nullable), reminderLeadDays (nullable; null = household default), reminderDigestTime (HH:MM, default 08:00)
 
 **households** — shared budget spaces
@@ -231,7 +232,9 @@ budgeteer/
 - budgetYearId, year, month, calculatedAmount, actualAmount (nullable), status (`PENDING` | `PAID` | `ADJUSTED`)
 - calculatedAt, paidAt (nullable), automationRunId (nullable)
 - One record per budget year per month; recalculated (awaited) when income, expenses, savings or FX rates change
-- PAY_NO_PAY: a month's amount is everything due that month (scheduled + carried) across PENDING and PAID occurrences, so paying items doesn't shrink it; closed months keep their recorded amount
+- The amount covers expenses and savings in every budget model, so the members' shares (`/transfers/breakdown`, `memberSplits`) add up to it. AVERAGE: the sum of `monthlyEquivalent`. FORWARD_LOOKING: the remaining expense need spread over the remaining months, plus monthly savings
+- Months that have passed keep their planned amount in every model (`planTransfers`); the breakdown covers the transfer the dashboard shows (this month's when AUTOMATIC, else the next unpaid one), and a paid or past one splits its planned amount in the proportions of the current items
+- PAY_NO_PAY: a month's amount is everything due that month (scheduled + carried) across PENDING and PAID occurrences, so paying items doesn't shrink it; entries with nothing due that month count as zero in the shares (`loadMonthObligations`)
 - AUTOMATIC transfers (a standing order) are marked PAID at `calculatedAmount` once their due day comes (`runTransferAutoPay`, planned by `planTransferAutoPay`): daily, at startup, and when a household switches to automatic or changes the due day, catching up on earlier PENDING months. MANUAL transfers are listed on the to-pay list (this month's, plus unpaid earlier months) and ticked off with mark-paid / mark-pending
 
 **Occurrences and the to-pay list** (`expense_occurrences`, `savings_occurrences`)
@@ -242,7 +245,7 @@ budgeteer/
 - Members mark MANUAL items PAID one by one or all at once (`actualAmount` = amount due; "mark all" for the current month includes overdue items), or DISMISS them as paid elsewhere or skipped; dismissed items count as done, are never carried over, and still count in a PAY_NO_PAY month's transfer. AUTOMATIC items aren't listed and can't be toggled (409 `OCCURRENCE_AUTOMATIC`)
 - Switching budget model rewrites no history: PAY_NO_PAY adopts existing rows (re-syncing PENDING amounts), and the other models keep their manual rows
 - Month rollover (1st of the month automation) closes the previous month (`closePayNoPayMonth`, planned by `planMonthClose`): PENDING AUTOMATIC → PAID with the full amount due, PENDING MANUAL → SKIPPED, and each closed item's unpaid balance becomes `carriedAmount` on next month's row. Carry is derived from the closed rows, so re-running is idempotent. Switching an entry's payment method rewrites no rows; the next close applies it
-- At the year boundary December is closed without carry — the new year's expenses are separate rows
+- At the year boundary only December's AUTOMATIC items are closed. Unpaid MANUAL items can't carry into the new year (its expenses are separate rows), so they stay PENDING on last year's list
 
 **currencies** — admin-managed catalog of available currencies
 - code (PK), name, isEnabled
@@ -250,6 +253,7 @@ budgeteer/
 
 **currency_rates** — time-series exchange rates fetched from Danmarks Nationalbank
 - currencyCode, rate (relative to BASE_CURRENCY), baseCurrency, fetchedDate
+- A rate set by an admin (`setManualRate`) re-prices unlocked entries at once, like the daily sync. The sync replaces today's rows only for currencies in the feed, so rates for other currencies stay
 - New rows appended daily; queries use `DISTINCT ON` to get the latest rate per currency
 - Past expense/savings rates are locked at `rateDate` using the stored rate on or before the payment period (`frequencyPeriod`); unlocked ones are re-priced at the latest rate on each daily sync, using the same `calcMonthlyInBase` as save-time (partial-year average included). RETIRED years are never rewritten
 - A locked rate is kept on edit only while the currency is unchanged; switching currency unlocks and uses the latest rate
@@ -313,7 +317,8 @@ budgeteer/
 
 **refresh_tokens** — refresh token store
 - token (SHA-256 of the client's token; rows from before hashing may hold the raw value until rotated), userId, expiresAt, revokedAt
-- Rotated tokens are marked `revokedAt` instead of deleted. Presenting one again after a 30-second grace window (concurrent tabs) is treated as theft and revokes all of the user's sessions. Expired tokens are purged daily
+- familyId (the sign-in it descends from), parentId (the token it replaced), both nullable
+- Rotated tokens are marked `revokedAt` instead of deleted, so presenting one again can reveal theft (rules under Auth flow). Expired tokens are purged daily
 
 **Sessions**
 - `users.sessionsValidAfter`: access tokens issued before it are rejected. Set (and all refresh tokens deleted) on password change, admin password reset, role change, deactivation, and conversion to a proxy user. `POST /users/me/change-password` returns a fresh `accessToken` and sets a new refresh cookie so the current client stays signed in
@@ -396,8 +401,10 @@ Optional AI enhancement may call only a local/self-hosted HTTP model endpoint co
 `tax_card_settings` stores the active tax card per job. The API calculates deductions in this order:
 1. Pre-AM deductions: brutto items + pension employee % + ATP
 2. AM-bidrag: 8% of AM-indkomst (truncated to whole DKK)
-3. A-skat: bottom tax + top-skat (both truncated to whole DKK)
+3. A-skat: the tax card's trækprocent of what's left after personfradrag (truncated to whole DKK). Top tax is not added: the trækprocent already includes it
 4. Net = gross − preAmTotal − amBidrag − aSkat
+
+Net pay typed without an effective tax card is stored as `MANUAL` and never recalculated. Records with no `deductionsSource` (from before it existed) are calculated from the tax card effective in the month.
 
 The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-implemented in the frontend (`apps/web/src/lib/danishTaxPreview.ts`) for live preview before submission.
 
@@ -414,13 +421,14 @@ The shared calculation engine (`apps/api/src/lib/taxCalcDK.ts`) is also re-imple
 ```
 
 - Calendar transitions run in `lib/budgetYearLifecycle.ts` at API startup, daily at 00:05, and before the monthly automations. RETIRED years are never auto-restored
-- Copying a year carries currency, account and period fields; foreign-currency entries are re-priced (unlocked) at today's rate
+- Copying a year carries currency, account and period fields; foreign-currency entries are re-priced (unlocked) at today's rate. Current members' income allocations are copied too, so the new year splits by income from the start; later changes to the source's allocations don't follow
 
 - New regular-year status is date-derived: year < current = RETIRED, year = current = ACTIVE, year > current = FUTURE
 - Manually retired current/future regular years can be restored to their date-derived status or hard-deleted; past retired regular years remain protected history
 - Simulations override date logic — always editable
 - Multiple simulations per year allowed, each with a unique name
-- Retired budget years are read-only
+- Retired budget years are read-only, with one exception: payment status. Last calendar year's occurrences and transfers can be marked until 31 March (`paymentsOpen` in `lib/yearEnd.ts`), stay in reminders, and are listed on the household dashboard as "Still open from <year>" (`previousYearOpen` on the summary). Amounts, entries and income never change
+- `missingBudgetYear` on the summary flags a budget that should exist by now: next year's in December, or the current year's after New Year
 - Default household and user dashboards select the active regular budget year first; if no active year exists, they fall back to the earliest future regular year
 
 ---
@@ -443,6 +451,18 @@ Any two budget years (including simulations) within a household can be compared 
 - New items highlighted green, removed red, changed amber, unchanged neutral
 - Summary totals: income, expenses, savings, surplus/deficit with delta
 - Slicers: category, frequency, member, time period (monthly / quarterly / annual)
+
+---
+
+## Forecast
+
+`GET /households/:id/forecast` works out a future calendar year month by month (`lib/forecast.ts`, pure; the route only loads data). Nothing is stored.
+
+- **Income**: each month uses the salary record or override that applies in it, so shares move from the month a raise, job change or planned payslip takes effect. Budget-included bonuses dated in the year count as amount ÷ 12, as on the dashboard. Only current members count
+- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. AVERAGE and FORWARD_LOOKING households set aside `monthlyEquivalent` every month; PAY_NO_PAY households pay part-year expenses in their active months
+- **Income allocations** come from the basis, else the default year, else the newest year that has some (copied years and simulations start without)
+- **`changes`** lists every month a job's allocated gross salary moves; January is compared with the December before
+- **`unallocatedJobs`** names only the caller's own jobs that earn in the year but aren't allocated to the household
 
 ---
 
@@ -529,6 +549,7 @@ GET    /households/:id/income-summary
 GET    /households/:id/savings-history
 GET    /households/:id/trends
 GET    /households/:id/compare
+GET    /households/:id/forecast                        # ?year= (after the current one) &basisId= (optional budget year)
 GET    /households/:id/accounts
 POST   /households/:id/accounts
 PUT    /households/:id/accounts/:accountId
@@ -623,7 +644,8 @@ GET    /config
 
 - Login returns a JWT access token (15 min) in the body and sets the refresh token (7 days) as the `budgeteer_refresh` cookie: `httpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when the request arrived over HTTPS (`request.protocol`, which honours `X-Forwarded-Proto` from a `TRUST_PROXY` proxy; nginx forwards it). The refresh token never appears in a response body
 - The web client keeps the access token in memory only (`apps/web/src/api/client.ts`); after a reload it calls `POST /auth/refresh`, which reads the cookie. `localStorage` holds only a `user` hint, not a secret
-- Refresh token rotated on use; the response sets the new cookie. Concurrent refreshes in one tab share a request, and a tab that loses a rotation race retries once with the cookie the other tab received
+- Refresh token rotated on use; the response sets the new cookie. Concurrent refreshes in one tab share a request. A token that was just rotated (30 s, another tab) still gets a new pair, and so does one whose replacement was never used (24 h, the reply got lost)
+- Any other use of a rotated token counts as theft and ends that sign-in: tokens carry `familyId` (the sign-in) and `parentId` (the token they replaced). Other devices stay signed in
 - `POST /auth/refresh` and `/auth/logout` still accept `{ refreshToken }` in the body so sessions from before the cookie switch (token in `localStorage`) are exchanged for a cookie once; the client deletes the old keys when it does
 - Frontend silently refreshes on a 401 and only returns to /login when the refresh itself is rejected
 - Logout deletes the refresh token in the database and clears the cookie

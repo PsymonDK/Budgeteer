@@ -7,6 +7,7 @@ import type { ReceiptSummary } from './types'
 interface ReceiptHistoryListProps {
   receipts: ReceiptSummary[]
   isLoading: boolean
+  isFailed: boolean
   /** Expanded list vs. a narrow strip of status dots. */
   isOpen: boolean
   onToggle: () => void
@@ -15,7 +16,7 @@ interface ReceiptHistoryListProps {
 }
 
 /** The receipt sidebar: drafts and failed uploads first, then confirmed receipts. */
-export function ReceiptHistoryList({ receipts, isLoading, isOpen, onToggle, selectedId, onSelect }: ReceiptHistoryListProps) {
+export function ReceiptHistoryList({ receipts, isLoading, isFailed, isOpen, onToggle, selectedId, onSelect }: ReceiptHistoryListProps) {
   const fmt = useFmt()
   const draftReceipts = receipts.filter((receipt) => receipt.status === 'DRAFT')
   const failedReceipts = receipts.filter((receipt) => receipt.status === 'FAILED')
@@ -36,7 +37,7 @@ export function ReceiptHistoryList({ receipts, isLoading, isOpen, onToggle, sele
         </button>
       </div>
 
-      {isLoading ? (
+      {isFailed ? null : isLoading ? (
         <div className="min-h-24"><PageLoader /></div>
       ) : receipts.length === 0 ? (
         <p className={`${isOpen ? 'p-4' : 'sr-only'} text-sm text-gray-500`}>No receipts imported yet.</p>

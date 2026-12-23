@@ -44,8 +44,8 @@ export function SavingsFormModal({
       <>
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Label</label>
-            <input
+            <label htmlFor="savings-form-modal-label" className="block text-xs font-medium text-gray-400 mb-1">Label</label>
+            <input id="savings-form-modal-label"
               type="text"
               value={form.label}
               onChange={(e) => setForm({ ...form, label: e.target.value })}
@@ -66,10 +66,10 @@ export function SavingsFormModal({
 
           {savingsCategories.length > 0 && (
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
-                Category <span className="text-gray-600">(optional)</span>
+              <label htmlFor="savings-form-modal-category" className="block text-xs font-medium text-gray-400 mb-1">
+                Category <span className="text-gray-500">(optional)</span>
               </label>
-              <select
+              <select id="savings-form-modal-category"
                 value={form.categoryId}
                 onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
                 className={inputClass}
@@ -84,10 +84,10 @@ export function SavingsFormModal({
 
           {hasAccounts && (
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
-                Account <span className="text-gray-600">(optional)</span>
+              <label htmlFor="savings-form-account" className="block text-xs font-medium text-gray-400 mb-1">
+                Account <span className="text-gray-500">(optional)</span>
               </label>
-              <AccountSelect
+              <AccountSelect id="savings-form-account"
                 value={form.accountId ?? ''}
                 onChange={(v) => setForm({ ...form, accountId: v || null })}
                 personal={personalAccounts}
@@ -116,10 +116,10 @@ export function SavingsFormModal({
           />
 
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              Notes <span className="text-gray-600">(optional)</span>
+            <label htmlFor="savings-form-modal-notes" className="block text-xs font-medium text-gray-400 mb-1">
+              Notes <span className="text-gray-500">(optional)</span>
             </label>
-            <textarea
+            <textarea id="savings-form-modal-notes"
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
               rows={2}

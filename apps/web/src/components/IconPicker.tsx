@@ -27,12 +27,12 @@ export function IconPicker({ value, onChange, onClose }: IconPickerProps) {
         <button
           type="button"
           onClick={onClose}
-          className="text-gray-600 hover:text-gray-400 text-sm leading-none"
+          className="text-gray-500 hover:text-gray-400 text-sm leading-none"
         >
           ×
         </button>
       </div>
-      <input
+      <input aria-label="Search icons"
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
@@ -73,7 +73,7 @@ export function IconPicker({ value, onChange, onClose }: IconPickerProps) {
         })}
       </div>
       {filtered.length > 120 && (
-        <p className="text-xs text-gray-600 mt-2 text-center">
+        <p className="text-xs text-gray-500 mt-2 text-center">
           {filtered.length - 120} more — refine your search
         </p>
       )}

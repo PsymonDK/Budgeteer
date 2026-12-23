@@ -52,6 +52,11 @@ export const CHART = {
   tooltipBorder: 'rgb(var(--sea-700))',
 } as const
 
+/** Axis label for an amount, like "2.5k": one decimal where it matters, so evenly spaced ticks read evenly. */
+export function axisAmount(value: number): string {
+  return Math.abs(value) >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value)
+}
+
 /** Shared Recharts props so every chart has the same chrome. */
 export const chartChrome = {
   grid: { strokeDasharray: '3 3', stroke: CHART.grid },

@@ -64,7 +64,7 @@ function FacetList({ facet }: { facet: FilterFacet }) {
             {o.icon}
             <span className="flex-1 truncate">
               {o.label}
-              {o.hint && <span className="ml-1 text-xs text-gray-600">{o.hint}</span>}
+              {o.hint && <span className="ml-1 text-xs text-gray-500">{o.hint}</span>}
             </span>
             <span className="text-xs text-gray-500 tabular-nums">{o.count}</span>
           </button>

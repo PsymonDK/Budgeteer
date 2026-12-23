@@ -17,7 +17,7 @@ export function AffordabilityCalculator({ extraSavings, setExtraSavings, sliderM
       <h2 className="font-mono text-xs font-medium text-gray-400 uppercase tracking-widest mb-3">Affordability calculator</h2>
       <p className="text-gray-400 text-xs mb-4">What if I saved more each month?</p>
       <div className="flex items-center gap-4 mb-3">
-        <input
+        <input aria-label="Extra savings per month"
           type="range"
           min={0}
           max={sliderMax}
@@ -37,14 +37,14 @@ export function AffordabilityCalculator({ extraSavings, setExtraSavings, sliderM
         </span>
       </div>
       {extraSavings > 0 && income > 0 && (
-        <p className="text-xs text-gray-600 mt-2">
+        <p className="text-xs text-gray-500 mt-2">
           Total savings rate would be {(((savings + extraSavings) / income) * 100).toFixed(1)}% of income
         </p>
       )}
       {extraSavings > 0 && (
         <button
           onClick={() => setExtraSavings(0)}
-          className="mt-3 text-xs text-gray-600 hover:text-gray-400 transition-colors"
+          className="mt-3 text-xs text-gray-500 hover:text-gray-400 transition-colors"
         >
           Reset
         </button>
@@ -74,7 +74,7 @@ export function SavingsRateHistory({ savingsHistory }: { savingsHistory: Savings
               <span className="text-gray-300 text-sm tabular-nums w-12 text-right">{rate.toFixed(1)}%</span>
               <span className={`text-xs w-14 text-right ${
                 r.status === 'ACTIVE' ? 'text-green-400' :
-                r.status === 'FUTURE' ? 'text-blue-400' : 'text-gray-600'
+                r.status === 'FUTURE' ? 'text-blue-400' : 'text-gray-500'
               }`}>{r.status.toLowerCase()}</span>
             </div>
           )

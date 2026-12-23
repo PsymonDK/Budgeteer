@@ -38,7 +38,7 @@ export function CurrenciesAdminPage() {
   const [editName, setEditName] = useState('')
   const [editRate, setEditRate] = useState('')
 
-  const { data: currencies = [], isLoading } = useQuery<AdminCurrency[]>({
+  const { data: currencies = [], isLoading, isLoadingError } = useQuery<AdminCurrency[]>({
     queryKey: qk.adminCurrencies(),
     queryFn: async () => (await api.get<AdminCurrency[]>('/admin/currencies')).data,
   })
@@ -178,7 +178,7 @@ export function CurrenciesAdminPage() {
         )}
       />
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <div className="text-gray-500 text-sm">Loading…</div>
       ) : currencies.length === 0 ? (
         <div className="text-center py-20 text-gray-500">No currencies yet — add one to get started.</div>
@@ -191,8 +191,8 @@ export function CurrenciesAdminPage() {
         <Modal title="Add currency" onClose={() => setAddOpen(false)} size="sm">
           <form onSubmit={handleAdd} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Currency code</label>
-              <input
+              <label htmlFor="currencies-admin-page-currency-code" className="block text-sm text-gray-400 mb-1">Currency code</label>
+              <input id="currencies-admin-page-currency-code"
                 className={inputClass}
                 placeholder="e.g. EUR"
                 value={addCode}
@@ -203,8 +203,8 @@ export function CurrenciesAdminPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="currencies-admin-page-name" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="currencies-admin-page-name"
                 className={inputClass}
                 placeholder="e.g. Euro"
                 value={addName}
@@ -213,18 +213,18 @@ export function CurrenciesAdminPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Initial conversion rate</label>
-              <input
+              <label htmlFor="currencies-admin-page-initial-conversion-rate" className="block text-sm text-gray-400 mb-1">Initial conversion rate</label>
+              <input id="currencies-admin-page-initial-conversion-rate"
                 className={inputClass}
                 type="number"
                 step="any"
                 min="0.000001"
-                placeholder="e.g. 0.134"
+                placeholder="e.g. 7.46"
                 value={addRate}
                 onChange={(e) => setAddRate(e.target.value)}
                 required
               />
-              <p className="text-xs text-gray-500 mt-1">Units of this currency per 1 unit of the base currency.</p>
+              <p className="text-xs text-gray-500 mt-1">What 1 unit of this currency costs in the base currency, e.g. 7.46 for EUR when the base is DKK. The daily sync replaces it for currencies Danmarks Nationalbank publishes.</p>
             </div>
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setAddOpen(false)} className={secondaryBtn}>
@@ -243,8 +243,8 @@ export function CurrenciesAdminPage() {
         <Modal title={`Edit ${editTarget.code}`} onClose={() => setEditTarget(null)} size="sm">
           <form onSubmit={handleEdit} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="currencies-admin-page-name-2" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="currencies-admin-page-name-2"
                 className={inputClass}
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
@@ -254,8 +254,8 @@ export function CurrenciesAdminPage() {
             </div>
             {!editTarget.isBase && (
               <div>
-                <label className="block text-sm text-gray-400 mb-1">Conversion rate</label>
-                <input
+                <label htmlFor="currencies-admin-page-conversion-rate" className="block text-sm text-gray-400 mb-1">Conversion rate</label>
+                <input id="currencies-admin-page-conversion-rate"
                   className={inputClass}
                   type="number"
                   step="any"

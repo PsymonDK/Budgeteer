@@ -26,20 +26,24 @@ export function PrimaryTiles({ dashboard, showSparklines, pfmt, periodLabel }: P
           <Briefcase size={14} className="text-amber-400" />
           <p className="font-mono text-[11px] text-gray-400 uppercase tracking-widest font-medium">Income</p>
         </div>
-        <p className="font-display text-3xl text-gray-100 tabular-nums">{pfmt(dashboard?.income.grossMonthly ?? '0')}</p>
-        <p className="text-xs text-gray-500 mt-0.5">Net: <span className="text-gray-300">{pfmt(dashboard?.income.netMonthly ?? '0')}</span></p>
+        <p className="font-display text-3xl text-gray-100 tabular-nums">{pfmt(dashboard?.income.netMonthly ?? '0')}</p>
+        <p className="text-xs text-gray-500 mt-0.5">Net {periodLabel}</p>
         <div className="mt-3 space-y-1">
-          <div className="flex justify-between text-xs">
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
+            <span className="text-gray-500">Gross</span>
+            <span className="text-gray-300">{pfmt(dashboard?.income.grossMonthly ?? '0')}</span>
+          </div>
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
             <span className="text-gray-500">Allocated</span>
             <span className="text-gray-300">
               {pfmt(dashboard?.income.allocatedAmount ?? '0')}
-              <span className="text-gray-600 ml-1">({parseFloat(dashboard?.income.allocatedPct ?? '0').toFixed(0)}%)</span>
+              <span className="text-gray-500 ml-1">({parseFloat(dashboard?.income.allocatedPct ?? '0').toFixed(0)}%)</span>
             </span>
           </div>
           {parseFloat(dashboard?.income.unallocatedAmount ?? '0') > 0.005 && (
-            <div className="flex justify-between text-xs">
+            <div className="flex flex-wrap justify-between gap-x-2 text-xs">
               <span className="text-gray-500">Unallocated</span>
-              <span className="text-amber-500">{pfmt(dashboard?.income.unallocatedAmount ?? '0')}</span>
+              <span className="text-amber-400">{pfmt(dashboard?.income.unallocatedAmount ?? '0')}</span>
             </div>
           )}
         </div>
@@ -48,7 +52,6 @@ export function PrimaryTiles({ dashboard, showSparklines, pfmt, periodLabel }: P
             <Sparkline data={dashboard.income.sparkline.map((s) => ({ value: s.gross }))} color={ENTITY.income} />
           </div>
         )}
-        <p className="text-xs text-gray-600 mt-2">{periodLabel}</p>
       </Link>
 
       {/* Expenses tile */}
@@ -58,13 +61,13 @@ export function PrimaryTiles({ dashboard, showSparklines, pfmt, periodLabel }: P
           <p className="font-mono text-[11px] text-gray-400 uppercase tracking-widest font-medium">Expenses</p>
         </div>
         <p className="font-display text-3xl text-gray-100 tabular-nums">{pfmt(dashboard?.expenses.total.monthlyEquivalent ?? '0')}</p>
-        <p className="text-xs text-gray-600 mt-0.5">{periodLabel}</p>
+        <p className="text-xs text-gray-500 mt-0.5">{periodLabel}</p>
         <div className="mt-3 space-y-1">
-          <div className="flex justify-between text-xs">
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
             <span className="text-gray-500">Personal</span>
             <span className="text-gray-300">{pfmt(dashboard?.expenses.personal.monthlyEquivalent ?? '0')}</span>
           </div>
-          <div className="flex justify-between text-xs">
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
             <span className="text-gray-500">Household share</span>
             <span className="text-gray-300">{pfmt(dashboard?.expenses.householdShare.monthlyEquivalent ?? '0')}</span>
           </div>
@@ -83,13 +86,13 @@ export function PrimaryTiles({ dashboard, showSparklines, pfmt, periodLabel }: P
           <p className="font-mono text-[11px] text-gray-400 uppercase tracking-widest font-medium">Savings</p>
         </div>
         <p className="font-display text-3xl text-blue-400 tabular-nums">{pfmt(dashboard?.savings.monthlyEquivalent ?? '0')}</p>
-        <p className="text-xs text-gray-600 mt-0.5">{periodLabel}</p>
+        <p className="text-xs text-gray-500 mt-0.5">{periodLabel}</p>
         <div className="mt-3 space-y-1">
-          <div className="flex justify-between text-xs">
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
             <span className="text-gray-500">% of gross</span>
             <span className="text-gray-300">{parseFloat(dashboard?.savings.pctOfGross ?? '0').toFixed(1)}%</span>
           </div>
-          <div className="flex justify-between text-xs">
+          <div className="flex flex-wrap justify-between gap-x-2 text-xs">
             <span className="text-gray-500">% of net</span>
             <span className="text-gray-300">{parseFloat(dashboard?.savings.pctOfNet ?? '0').toFixed(1)}%</span>
           </div>
@@ -113,7 +116,7 @@ export function PrimaryTiles({ dashboard, showSparklines, pfmt, periodLabel }: P
             <p className={`font-display text-3xl tabular-nums ${pos ? 'text-emerald-400' : 'text-red-400'}`}>
               {!pos && '−'}{pfmt(Math.abs(surplusAmt).toFixed(2))}
             </p>
-            <p className="text-xs text-gray-600 mt-0.5">{periodLabel}</p>
+            <p className="text-xs text-gray-500 mt-0.5">{periodLabel}</p>
             <p className="text-xs text-gray-500 mt-3">Net income − expenses − savings</p>
           </div>
         )

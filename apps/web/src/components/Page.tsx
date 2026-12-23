@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LoadFailedNotice } from './LoadFailedNotice'
 
 /**
  * Page templates (see docs/architecture.md → App shell and breakpoints):
@@ -19,5 +20,10 @@ const GUTTER = 'px-4 sm:px-6 wide:px-7 ultra:px-9 py-6 sm:py-8'
 
 /** Outer element of every page rendered inside the AppShell. Sets width and gutters by template. */
 export function Page({ template, className = '', children }: { template: PageTemplate; className?: string; children: ReactNode }) {
-  return <main className={`${WIDTH[template]} ${GUTTER} ${className}`}>{children}</main>
+  return (
+    <main className={`${WIDTH[template]} ${GUTTER} ${className}`}>
+      <LoadFailedNotice />
+      {children}
+    </main>
+  )
 }

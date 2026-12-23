@@ -1,9 +1,10 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider } from './contexts/AuthContext'
 import { HouseholdProvider } from './contexts/HouseholdContext'
+import { ErrorBoundary, RouteErrorBoundary } from './components/ErrorBoundary'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PageLoader } from './components/LoadingSpinner'
 import { LoginPage } from './pages/LoginPage'
@@ -13,6 +14,7 @@ import { HouseholdLayout } from './layouts/HouseholdLayout'
 import { GlobalLayout } from './layouts/GlobalLayout'
 import { AdminLayout } from './layouts/AdminLayout'
 import { useThemePreference } from './lib/theme'
+import { queryClient } from './lib/queryClient'
 
 // Route pages load on demand (one chunk each) so the initial bundle only holds
 // the shell: layouts, auth, login and the error pages.
@@ -38,6 +40,7 @@ const IncomePage = lazyNamed(() => import('./pages/income/IncomePage'), 'IncomeP
 const HouseholdIncomePage = lazyNamed(() => import('./pages/HouseholdIncomePage'), 'HouseholdIncomePage')
 const BudgetYearsPage = lazyNamed(() => import('./pages/budget-years/BudgetYearsPage'), 'BudgetYearsPage')
 const ComparePage = lazyNamed(() => import('./pages/ComparePage'), 'ComparePage')
+const ForecastPage = lazyNamed(() => import('./pages/ForecastPage'), 'ForecastPage')
 const SavingsPage = lazyNamed(() => import('./pages/savings/SavingsPage'), 'SavingsPage')
 const NewReceiptPage = lazyNamed(() => import('./pages/receipts/NewReceiptPage'), 'NewReceiptPage')
 const ReceiptsPage = lazyNamed(() => import('./pages/receipts/ReceiptsPage'), 'ReceiptsPage')
@@ -45,12 +48,10 @@ const HistoryPage = lazyNamed(() => import('./pages/HistoryPage'), 'HistoryPage'
 const ChangePasswordPage = lazyNamed(() => import('./pages/ChangePasswordPage'), 'ChangePasswordPage')
 const ProfilePage = lazyNamed(() => import('./pages/profile/ProfilePage'), 'ProfilePage')
 
-/** Suspense boundary per route, inside the layout, so the header/sidebar stay put while a page chunk loads. */
+/** Suspense and error boundary per route, inside the layout, so the header/sidebar stay put while a page chunk loads. */
 function page(element: ReactNode) {
-  return <Suspense fallback={<PageLoader />}>{element}</Suspense>
+  return <RouteErrorBoundary><Suspense fallback={<PageLoader />}>{element}</Suspense></RouteErrorBoundary>
 }
-
-const queryClient = new QueryClient()
 
 /** Toasts follow Profile → Appearance (System / light / dark). */
 function ThemedToaster() {
@@ -60,6 +61,7 @@ function ThemedToaster() {
 
 function App() {
   return (
+    <ErrorBoundary>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
@@ -68,7 +70,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             {/* Mark-as-paid links from reminder emails: no login, the token is the permission */}
-            <Route path="/r/:token" element={<Suspense fallback={null}><ReminderActionPage /></Suspense>} />
+            <Route path="/r/:token" element={page(<ReminderActionPage />)} />
             <Route
               path="/households/:id"
               element={
@@ -87,6 +89,7 @@ function App() {
               <Route path="budget-years" element={page(<BudgetYearsPage />)} />
               <Route path="history" element={page(<HistoryPage />)} />
               <Route path="compare" element={page(<ComparePage />)} />
+              <Route path="forecast" element={page(<ForecastPage />)} />
               <Route path="settings" element={page(<HouseholdPage />)} />
               <Route path="trash" element={page(<TrashPage />)} />
             </Route>
@@ -129,6 +132,7 @@ function App() {
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
+    </ErrorBoundary>
   )
 }
 

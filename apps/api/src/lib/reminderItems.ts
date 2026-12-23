@@ -2,12 +2,14 @@ import { Decimal } from '@prisma/client/runtime/client'
 import { prisma, notDeleted } from './prisma'
 import { effectiveCurrentMonth } from './budgetTransfer'
 import { dueAmount, isListable } from './occurrences'
+import { followedYearsWhere } from './yearEnd'
 import { dueDateFor, recipientsFor, type ReminderItem } from './reminders'
 
 const SEVERAL_A_MONTH = new Set(['WEEKLY', 'FORTNIGHTLY'])
 
 /**
- * Unpaid manual items of the households' ACTIVE budget years that a reminder could be about:
+ * Unpaid manual items of the households' followed budget years (the ACTIVE one, and last
+ * year's until 31 March) that a reminder could be about:
  * PENDING manual expense and savings occurrences, and PENDING transfers of households that
  * make theirs by hand. Covers every month up to next month (next month's items can be due
  * soon at the end of this one); reminders.ts decides which are due. Pass `householdIds` to
@@ -15,7 +17,7 @@ const SEVERAL_A_MONTH = new Set(['WEEKLY', 'FORTNIGHTLY'])
  */
 export async function loadReminderItems(now: Date = new Date(), householdIds?: string[]): Promise<ReminderItem[]> {
   const budgetYears = await prisma.budgetYear.findMany({
-    where: { status: 'ACTIVE', household: { isActive: true, ...(householdIds && { id: { in: householdIds } }) } },
+    where: { ...(await followedYearsWhere(now)), household: { isActive: true, ...(householdIds && { id: { in: householdIds } }) } },
     select: {
       id: true,
       year: true,
@@ -37,9 +39,7 @@ export async function loadReminderItems(now: Date = new Date(), householdIds?: s
 
   const items: ReminderItem[] = []
   for (const by of budgetYears) {
-    const current = effectiveCurrentMonth(by.year, now)
-    if (current > 12) continue // a past year still ACTIVE: its months are history
-    const months = { lte: Math.min(12, current + 1) }
+    const months = { lte: Math.min(12, effectiveCurrentMonth(by.year, now) + 1) }
     const household = by.household
     const memberIds = household.members.map((m) => m.userId)
     const base = { householdId: household.id, householdName: household.name, budgetYearId: by.id }

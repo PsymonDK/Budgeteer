@@ -1,11 +1,13 @@
 /**
  * Danish payroll tax calculation engine.
  *
- * Hardcoded 2024 tax constants — update annually:
- *   - Top-skat threshold:  588,900 DKK/year  → 49,075 DKK/month
- *   - Top-skat rate:       15%
+ * Constants:
  *   - AM-bidrag rate:      8%
- *   - Default ATP:         99 DKK/month (full-time 2024 rate)
+ *   - Default ATP:         99 DKK/month (full-time employee share)
+ *
+ * There is no separate top tax: the trækprocent on the tax card is set by the tax agency
+ * from the expected yearly income and already includes it (mellem-, top- and toptopskat
+ * from 2026). An employer withholds only that percentage.
  */
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -16,7 +18,7 @@ export interface BruttoItem {
 }
 
 export interface TaxCardInput {
-  traekprocent: number          // municipal + state bottom tax rate, e.g. 38
+  traekprocent: number          // the tax card's withholding rate, all state and municipal tax, e.g. 38
   personfradragMonthly: number  // personal deduction, e.g. 3875
   pensionEmployeePct?: number | null
   pensionEmployerPct?: number | null
@@ -45,13 +47,10 @@ export interface DeductionResult {
   isApproximate: true
 }
 
-// ── Constants (2024) ──────────────────────────────────────────────────────────
+// ── Constants ─────────────────────────────────────────────────────────────────
 
-/** 588,900 DKK/year ÷ 12 */
-const TOP_SKAT_MONTHLY_THRESHOLD = 49_075
-const TOP_SKAT_RATE = 0.15
 const AM_BIDRAG_RATE = 0.08
-const DEFAULT_ATP = 99 // DKK/month, full-time 2024
+const DEFAULT_ATP = 99 // DKK/month, full-time
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -68,8 +67,7 @@ function round2(n: number): number {
  *   1. Pre-AM deductions: bruttolønsordning items + pension employee % + ATP
  *      → all reduce AM-indkomst (the base for AM-bidrag)
  *   2. AM-bidrag = 8% of AM-indkomst, truncated to whole DKK
- *   3. A-skat = bottom tax (trækprocent after personfradrag) + top-skat (15% above threshold)
- *      → both truncated to whole DKK, matching real payroll systems
+ *   3. A-skat = trækprocent of what's left after personfradrag, truncated to whole DKK
  *   4. Net = gross − preAmTotal − amBidrag − aSkat
  *
  * Pension employer contribution is returned separately — it is an employer cost
@@ -120,11 +118,9 @@ export function calcDanishDeductions(gross: number, settings: TaxCardInput): Ded
   // ── Step 3: A-skat — truncated to whole DKK ───────────────────────────────
   const aIndkomst = amBase - amBidrag
   const taxableBase = Math.max(0, aIndkomst - settings.personfradragMonthly)
-  const bottomTax = Math.floor(taxableBase * settings.traekprocent / 100)
-  const topSkat = Math.floor(Math.max(0, aIndkomst - TOP_SKAT_MONTHLY_THRESHOLD) * TOP_SKAT_RATE)
-  const aSkat = bottomTax + topSkat
+  const aSkat = Math.floor(taxableBase * settings.traekprocent / 100)
   lines.push({
-    label: topSkat > 0 ? `A-skat (incl. top-skat ${topSkat})` : 'A-skat',
+    label: 'A-skat',
     amount: aSkat,
     type: 'a_skat',
     sankeyGroup: 'a_skat',

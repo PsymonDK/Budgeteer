@@ -76,7 +76,7 @@ export function AdminUsersPage() {
   const [editForm, setEditForm] = useState<EditFormData>({ name: '', email: '', isActive: true, isProxy: false, role: 'USER' })
   const [resetPassword, setResetPassword] = useState('')
 
-  const { data: users = [], isLoading } = useQuery<User[]>({
+  const { data: users = [], isLoading, isLoadingError } = useQuery<User[]>({
     queryKey: qk.users(),
     queryFn: async () => {
       const res = await api.get<User[]>('/users')
@@ -221,7 +221,7 @@ export function AdminUsersPage() {
           )}
         />
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <PageLoader />
         ) : (
           <DataTable rows={users} columns={columns} onRowClick={openEdit} />
@@ -252,17 +252,18 @@ export function AdminUsersPage() {
                 placeholder="jane@example.com"
               />
             </Field>
-            <Field label="Account type">
+            <div>
+              <p className="text-sm font-medium text-gray-300 mb-1">Account type</p>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={createForm.isProxy}
                   onChange={(e) => setCreateForm({ ...createForm, isProxy: e.target.checked })}
-                  className="w-4 h-4 rounded accent-amber-400"
+                  className="rounded accent-amber-400"
                 />
                 <span className="text-gray-300 text-sm">Proxy user (cannot log in directly)</span>
               </label>
-            </Field>
+            </div>
             {!createForm.isProxy && (
               <Field label="Temporary password">
                 <input
@@ -369,7 +370,7 @@ export function AdminUsersPage() {
                   type="checkbox"
                   checked={editForm.isActive}
                   onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
-                  className="w-4 h-4 rounded accent-amber-400"
+                  className="rounded accent-amber-400"
                 />
                 <span className="text-gray-300 text-sm">Active</span>
               </label>
@@ -383,7 +384,7 @@ export function AdminUsersPage() {
                     const isProxy = e.target.checked
                     setEditForm({ ...editForm, isProxy, role: isProxy ? 'USER' : editForm.role })
                   }}
-                  className="w-4 h-4 rounded accent-amber-400"
+                  className="rounded accent-amber-400"
                 />
                 <span className="text-gray-300 text-sm">Cannot log in directly</span>
               </label>
@@ -408,10 +409,10 @@ export function AdminUsersPage() {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div>
-      <label className="block text-sm font-medium text-gray-300 mb-1">{label}</label>
+    <label className="block">
+      <span className="block text-sm font-medium text-gray-300 mb-1">{label}</span>
       {children}
-    </div>
+    </label>
   )
 }
 

@@ -45,8 +45,8 @@ export function ExpenseFormModal({
       <>
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Label</label>
-            <input
+            <label htmlFor="expense-form-modal-label" className="block text-xs font-medium text-gray-400 mb-1">Label</label>
+            <input id="expense-form-modal-label"
               type="text"
               value={form.label}
               onChange={(e) => setForm({ ...form, label: e.target.value })}
@@ -66,8 +66,8 @@ export function ExpenseFormModal({
           />
 
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">Category</label>
-            <select
+            <label htmlFor="expense-form-modal-category" className="block text-xs font-medium text-gray-400 mb-1">Category</label>
+            <select id="expense-form-modal-category"
               value={form.categoryId}
               onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
               required
@@ -81,10 +81,10 @@ export function ExpenseFormModal({
           </div>
           {hasAccounts && (
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
-                Account <span className="text-gray-600">(optional)</span>
+              <label htmlFor="expense-form-account" className="block text-xs font-medium text-gray-400 mb-1">
+                Account <span className="text-gray-500">(optional)</span>
               </label>
-              <AccountSelect
+              <AccountSelect id="expense-form-account"
                 value={form.accountId ?? ''}
                 onChange={(v) => setForm({ ...form, accountId: v || null })}
                 personal={personalAccounts}
@@ -100,10 +100,10 @@ export function ExpenseFormModal({
             onChange={(next) => setForm({ ...form, ...next })}
           />
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              Frequency period <span className="text-gray-600">(optional)</span>
+            <label htmlFor="expense-form-modal-frequency-period" className="block text-xs font-medium text-gray-400 mb-1">
+              Frequency period <span className="text-gray-500">(optional)</span>
             </label>
-            <input
+            <input id="expense-form-modal-frequency-period"
               type="text"
               value={form.frequencyPeriod}
               onChange={(e) => setForm({ ...form, frequencyPeriod: e.target.value })}
@@ -122,10 +122,10 @@ export function ExpenseFormModal({
           />
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
-                Active from <span className="text-gray-600">(optional)</span>
+              <label htmlFor="expense-form-modal-active-from" className="block text-xs font-medium text-gray-400 mb-1">
+                Active from <span className="text-gray-500">(optional)</span>
               </label>
-              <select
+              <select id="expense-form-modal-active-from"
                 value={form.startMonth}
                 onChange={(e) => setForm({ ...form, startMonth: e.target.value })}
                 className={inputClass}
@@ -137,10 +137,10 @@ export function ExpenseFormModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1">
-                Active until <span className="text-gray-600">(optional)</span>
+              <label htmlFor="expense-form-modal-active-until" className="block text-xs font-medium text-gray-400 mb-1">
+                Active until <span className="text-gray-500">(optional)</span>
               </label>
-              <select
+              <select id="expense-form-modal-active-until"
                 value={form.endMonth}
                 onChange={(e) => setForm({ ...form, endMonth: e.target.value })}
                 className={inputClass}
@@ -153,10 +153,10 @@ export function ExpenseFormModal({
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-400 mb-1">
-              Notes <span className="text-gray-600">(optional)</span>
+            <label htmlFor="expense-form-modal-notes" className="block text-xs font-medium text-gray-400 mb-1">
+              Notes <span className="text-gray-500">(optional)</span>
             </label>
-            <textarea
+            <textarea id="expense-form-modal-notes"
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
               rows={2}

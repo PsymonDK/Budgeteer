@@ -51,12 +51,15 @@ export interface MemberSplit {
 export interface Warnings {
   expensesExceedIncome: boolean
   noSavings: boolean
-  uncategorisedExpenses: boolean
   unnamedSimulations: boolean
 }
 
 export interface DashboardSummary {
   budgetYear: BudgetYearRef | null
+  /** Last year's budget while it has payments left to mark (January to March) */
+  previousYearOpen: { id: string; year: number } | null
+  /** The year whose budget should exist by now but doesn't (next year, in December) */
+  missingBudgetYear: number | null
   income: { totalMonthly: string; members: IncomeMember[] }
   expenses: { totalMonthly: string; items: ExpenseItem[]; byCategory: ExpenseByCategory[]; byAccount: ExpenseByAccount[] }
   savings: { totalMonthly: string }

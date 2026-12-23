@@ -67,7 +67,9 @@ export function isSessionEnded(err: unknown): boolean {
 }
 
 // Attach the access token to every request
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  // Right after a reload the token is still being fetched; wait for it instead of failing first
+  if (!accessToken && refreshing && !config.url?.startsWith('/auth/')) await refreshing.catch(() => {})
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }

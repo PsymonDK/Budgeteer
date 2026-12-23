@@ -50,9 +50,9 @@ export async function runAutomation(
     })
     // Automatic transfers are marked paid on their due day by the daily job (lib/transferAutoPay)
     if (prevBudgetYear && household?.budgetModel === 'PAY_NO_PAY' && prev.year !== currentYear) {
-      // Year boundary: close December. Unpaid items can't carry into the new year
-      // because its expenses are separate rows (copies), so they end here.
-      await closePayNoPayMonth(prevBudgetYear.id, prev.year, prev.month)
+      // Year boundary: close December's automatic items. Unpaid manual items can't carry into
+      // the new year (its expenses are separate rows), so they stay open in last year's list.
+      await closePayNoPayMonth(prevBudgetYear.id, prev.year, prev.month, { keepManual: true })
     }
 
     if (!options.skipLifecycle) await advanceBudgetYearStatuses(now)

@@ -16,7 +16,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { AccountFilterChips, accountsIn } from '../../components/entries/AccountFilterChips'
 import { BulkSelectionBar } from '../../components/entries/RowSelection'
 import { BulkEditModal, emptyBulkForm, type BulkEditForm } from '../../components/entries/BulkEditModal'
-import { dueDayPayload } from '../../components/entries/DueDayField'
 import { useRowSelection } from '../../hooks/useRowSelection'
 import { useAddFromQuery } from '../../hooks/useAddFromQuery'
 import { primaryBtnSm } from '../../lib/styles'
@@ -28,7 +27,7 @@ import { ListWithDetail, useDetailSelection } from '../../components/DetailPane'
 import { FilteredList, type FilterFacet } from '../../components/FilterColumn'
 import { ACCOUNT_TYPE_LABELS } from '../../lib/constants'
 import { SavingsFormModal } from './SavingsFormModal'
-import { emptyForm, type EntryForm, type SavingsEntry } from './types'
+import { emptyForm, savingsPayload, type EntryForm, type SavingsEntry } from './types'
 import type { PaymentMethod } from '../../api/types'
 import { restoreUrl, useTrashedToast } from '../../hooks/useTrash'
 import { Page } from '../../components/Page'
@@ -56,7 +55,7 @@ export function SavingsPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: budgetYears = [], isLoading: yearsLoading } = useBudgetYears(householdId)
+  const { data: budgetYears = [], isLoading: yearsLoading, isLoadingError: yearsFailed } = useBudgetYears(householdId)
 
   const activeBudgetYear = (
     selectedYearId
@@ -66,7 +65,7 @@ export function SavingsPage() {
 
   const isReadOnly = activeBudgetYear?.status === 'RETIRED'
 
-  const { data: entries = [], isLoading: entriesLoading } = useQuery<SavingsEntry[]>({
+  const { data: entries = [], isLoading: entriesLoading, isLoadingError: entriesFailed } = useQuery<SavingsEntry[]>({
     queryKey: qk.savings(activeBudgetYear?.id),
     queryFn: async () =>
       (await api.get<SavingsEntry[]>(`/budget-years/${activeBudgetYear!.id}/savings`)).data,
@@ -122,22 +121,7 @@ export function SavingsPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: EntryForm) =>
-      api.post(`/budget-years/${activeBudgetYear!.id}/savings`, {
-        label: data.label,
-        amount: parseFloat(data.amount),
-        frequency: data.frequency,
-        dueDay: dueDayPayload(data.dueDay, data.frequency),
-        paymentMethod: data.paymentMethod,
-        notes: data.notes || undefined,
-        currencyCode: data.currencyCode !== baseCurrency ? data.currencyCode : undefined,
-        ownership: data.ownership,
-        ownedByUserId: data.ownership === 'INDIVIDUAL' ? data.ownedByUserId : undefined,
-        categoryId: data.categoryId || undefined,
-        customSplits: data.ownership === 'CUSTOM'
-          ? data.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
-          : undefined,
-        accountId: data.accountId || null,
-      }),
+      api.post(`/budget-years/${activeBudgetYear!.id}/savings`, savingsPayload(data)),
     onSuccess: () => {
       invalidate()
       setShowAdd(false)
@@ -153,22 +137,7 @@ export function SavingsPage() {
 
   const updateMutation = useMutation({
     mutationFn: (data: EntryForm) =>
-      api.put(`/budget-years/${activeBudgetYear!.id}/savings/${editingEntry!.id}`, {
-        label: data.label,
-        amount: parseFloat(data.amount),
-        frequency: data.frequency,
-        dueDay: dueDayPayload(data.dueDay, data.frequency),
-        paymentMethod: data.paymentMethod,
-        notes: data.notes || undefined,
-        currencyCode: data.currencyCode !== baseCurrency ? data.currencyCode : undefined,
-        ownership: data.ownership,
-        ownedByUserId: data.ownership === 'INDIVIDUAL' ? data.ownedByUserId : undefined,
-        categoryId: data.categoryId || null,
-        customSplits: data.ownership === 'CUSTOM'
-          ? data.customSplits.map((s) => ({ userId: s.userId, pct: parseFloat(s.pct) }))
-          : undefined,
-        accountId: data.accountId || null,
-      }),
+      api.put(`/budget-years/${activeBudgetYear!.id}/savings/${editingEntry!.id}`, savingsPayload(data)),
     onSuccess: () => {
       invalidate()
       setEditingEntry(null)
@@ -309,7 +278,7 @@ export function SavingsPage() {
           setSelected={setFilterAccounts}
         />
 
-        {yearsLoading ? (
+        {yearsFailed || entriesFailed ? null : yearsLoading ? (
           <PageLoader />
         ) : !activeBudgetYear ? (
           <div className="text-center py-20 text-gray-500">

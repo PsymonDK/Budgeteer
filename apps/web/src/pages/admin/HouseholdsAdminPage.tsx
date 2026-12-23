@@ -18,7 +18,7 @@ export function HouseholdsAdminPage() {
   const [confirmDelete, setConfirmDelete] = useState<Household | null>(null)
   const [deleteError, setDeleteError] = useState('')
 
-  const { data: households = [], isLoading } = useQuery<Household[]>({
+  const { data: households = [], isLoading, isLoadingError } = useQuery<Household[]>({
     queryKey: qk.householdsAdmin(),
     queryFn: async () => (await api.get<Household[]>('/households?all=true')).data,
   })
@@ -57,7 +57,7 @@ export function HouseholdsAdminPage() {
       cell: (h) => (
         <span className="inline-flex items-center justify-end gap-4">
           <Link to={`/households/${h.id}`} className="text-xs text-gray-400 hover:text-white transition-colors">View</Link>
-          <button onClick={() => { setConfirmDelete(h); setDeleteError('') }} className="text-xs text-red-500 hover:text-red-400 transition-colors">
+          <button onClick={() => { setConfirmDelete(h); setDeleteError('') }} className="text-xs text-red-400 hover:text-red-300 transition-colors">
             Delete
           </button>
         </span>
@@ -70,7 +70,7 @@ export function HouseholdsAdminPage() {
       <Page template="list">
         <PageHeader title="All Households" action={<span className="text-sm text-gray-500">{households.length} total</span>} />
 
-        {isLoading ? (
+        {isLoadingError ? null : isLoading ? (
           <div className="text-gray-500 text-sm">Loading…</div>
         ) : households.length === 0 ? (
           <EmptyState title="No households yet" />

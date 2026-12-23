@@ -38,6 +38,8 @@ services:
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       # Base currency for all calculations — must be a currency Danmarks Nationalbank publishes rates for
       BASE_CURRENCY: ${BASE_CURRENCY:-DKK}
+      # Decides when a day, month and budget year begin, and when reminders go out
+      TZ: ${TZ:-Europe/Copenhagen}
       # ── Optional features (leave unset for defaults; see README) ─────────
       # Key that encrypts stored secrets such as the SMTP password (default: derived from JWT_SECRET)
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}

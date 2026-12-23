@@ -5,7 +5,6 @@ import { qk } from '../api/queryKeys'
 import { useAuth } from '../contexts/AuthContext'
 import { PageLoader } from '../components/LoadingSpinner'
 import { PageHeader } from '../components/PageHeader'
-import { FREQ_LABELS, type Frequency } from '../lib/constants'
 import { useFmt } from '../hooks/useFmt'
 import { Page } from '../components/Page'
 import { StatusBadge } from '../components/StatusBadge'
@@ -14,7 +13,6 @@ import { statusLabel } from '../lib/budgetYear'
 interface IncomeEntry {
   id: string
   label: string
-  frequency: Frequency
   monthlyEquivalent: string
   allocationPct: number
   monthlyAllocated: string
@@ -43,7 +41,7 @@ export function HouseholdIncomePage() {
   const { user: me } = useAuth()
   const fmt = useFmt()
 
-  const { data: summary, isLoading } = useQuery<IncomeSummary>({
+  const { data: summary, isLoading, isLoadingError } = useQuery<IncomeSummary>({
     queryKey: qk.incomeSummary(householdId),
     queryFn: async () => (await api.get<IncomeSummary>(`/households/${householdId}/income-summary`)).data,
     enabled: !!householdId,
@@ -66,7 +64,7 @@ export function HouseholdIncomePage() {
         subtitle="Income allocated to this household, used to calculate each member's share of expenses."
       />
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <PageLoader />
       ) : !summary?.budgetYear ? (
         <div className="text-center py-20 text-gray-500">
@@ -112,7 +110,7 @@ export function HouseholdIncomePage() {
               const share = parseFloat(member.sharePct)
               return (
                 <div key={member.userId} className="bg-gray-900 border border-gray-800 rounded-xl p-5">
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-3">
                     <div className="flex items-center gap-3">
                       <div>
                         <span className="text-white font-medium">{member.name}</span>
@@ -147,7 +145,7 @@ export function HouseholdIncomePage() {
                         <div key={e.id} className="flex items-center justify-between text-sm">
                           <span className="text-gray-400">
                             {e.label}
-                            <span className="text-gray-600 ml-1">· {FREQ_LABELS[e.frequency]} · {e.allocationPct}%</span>
+                            <span className="text-gray-500 ml-1">· {e.allocationPct}% allocated</span>
                           </span>
                           <span className="text-gray-300 tabular-nums">{fmt(e.monthlyAllocated)}</span>
                         </div>
@@ -156,7 +154,7 @@ export function HouseholdIncomePage() {
                   )}
 
                   {monthly === 0 && (
-                    <p className="text-gray-600 text-xs">
+                    <p className="text-gray-500 text-xs">
                       No income allocated to this household.{' '}
                       {member.userId === me?.id && (
                         <Link to="/income" className="text-amber-400 hover:text-amber-300">Add income →</Link>

@@ -20,7 +20,7 @@ const deletedLabel = ({ item }: TrashRow) =>
 export function TrashPage() {
   const { id: householdId } = useParams<{ id: string }>()
   const fmt = useFmt()
-  const { data: items = [], isLoading } = useHouseholdTrash(householdId)
+  const { data: items = [], isLoading, isLoadingError } = useHouseholdTrash(householdId)
   const restore = useRestoreFromTrash()
 
   if (isLoading) return <PageLoader />
@@ -69,7 +69,7 @@ export function TrashPage() {
           <RotateCcw size={13} /> Restore
         </button>
       ) : (
-        <span className="text-xs text-gray-600 whitespace-nowrap" title="Retired budget years are read-only">Retired year</span>
+        <span className="text-xs text-gray-500 whitespace-nowrap" title="Retired budget years are read-only">Retired year</span>
       ),
     },
   ]
@@ -81,9 +81,9 @@ export function TrashPage() {
         subtitle="Deleted expenses and savings entries. They don't count toward any totals until you restore them."
       />
 
-      {items.length === 0 ? (
+      {isLoadingError ? null : items.length === 0 ? (
         <div className="bg-gray-900 border border-gray-800 rounded-xl py-12 text-center">
-          <Trash size={24} className="mx-auto text-gray-600 mb-3" />
+          <Trash size={24} className="mx-auto text-gray-500 mb-3" />
           <p className="text-gray-500 text-sm">The trash is empty.</p>
         </div>
       ) : (

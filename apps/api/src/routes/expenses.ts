@@ -23,13 +23,14 @@ const ExpenseBaseSchema = z.object({
   amount: z.number().positive(),
   frequency: FrequencyEnum,
   categoryId: z.string(),
-  frequencyPeriod: z.string().optional(),
+  // null clears an optional field on update
+  frequencyPeriod: z.string().nullable().optional(),
   startMonth: z.number().int().min(1).max(12).nullable().optional(),
   endMonth: z.number().int().min(1).max(12).nullable().optional(),
   // Day of the month it's paid, for the dashboard's payments timeline; null clears it
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
   paymentMethod: PaymentMethodEnum,
-  notes: z.string().optional(),
+  notes: z.string().nullable().optional(),
   currencyCode: z.string().length(3).optional(),
   ownership: OwnershipEnum,
   ownedByUserId: z.string().nullable().optional(),
@@ -204,19 +205,18 @@ export async function expenseRoutes(fastify: FastifyInstance) {
     }
 
     if (accountId) {
-      const accountError = await validateAccountAccess(accountId, budgetYear.householdId, userId)
+      const accountError = await validateAccountAccess(accountId, budgetYear.householdId, userId, existing.accountId)
       if (accountError) return reply.status(400).send({ error: accountError })
     }
 
     const newOwnership = ownership ?? existing.ownership
     const newOwnedByUserId = ownedByUserId !== undefined ? ownedByUserId : existing.ownedByUserId
 
-    const ownershipError = await validateOwnership(
-      newOwnership,
-      newOwnedByUserId,
-      customSplits,
-      budgetYear.householdId,
-    )
+    // Only when the request changes it: a new name mustn't fail because the owner has left
+    const changesOwnership = ownership !== undefined || ownedByUserId !== undefined || customSplits !== undefined
+    const ownershipError = changesOwnership
+      ? await validateOwnership(newOwnership, newOwnedByUserId, customSplits, budgetYear.householdId)
+      : null
     if (ownershipError) return reply.status(400).send({ error: ownershipError })
 
     // Determine currency and rate — a locked rate is kept only while the currency is unchanged
@@ -230,6 +230,10 @@ export async function expenseRoutes(fastify: FastifyInstance) {
     const newFrequency = frequency ?? existing.frequency
     const newStartMonth = startMonth !== undefined ? (startMonth ?? null) : existing.startMonth
     const newEndMonth = endMonth !== undefined ? (endMonth ?? null) : existing.endMonth
+    // The request may change only one end of the range, so check it against the stored other end
+    if (!monthRangeRefinement({ startMonth: newStartMonth, endMonth: newEndMonth })) {
+      return reply.status(400).send({ error: 'The first month must not be after the last month', code: 'INVALID_MONTH_RANGE' })
+    }
     const monthlyEquivalent = calcMonthlyInBase(newAmount, rate, newFrequency, newStartMonth, newEndMonth)
 
     const expense = await prisma.$transaction(async (tx) => {

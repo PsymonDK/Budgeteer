@@ -55,8 +55,13 @@ export async function findUsableCategory(
   })
 }
 
-/** Null when the account can be used in the household by this user, else an error message. */
-export async function validateAccountAccess(accountId: string, householdId: string, userId: string): Promise<string | null> {
+/**
+ * Null when the account can be used in the household by this user, else an error message.
+ * `keepAccountId` allows an entry to keep the account it has, such as another member's own or
+ * one that has been closed since (editing other fields shouldn't fail).
+ */
+export async function validateAccountAccess(accountId: string, householdId: string, userId: string, keepAccountId?: string | null): Promise<string | null> {
+  if (accountId === keepAccountId) return null
   const account = await prisma.account.findUnique({ where: { id: accountId } })
   if (!account || !account.isActive) return 'Account not found'
   if (account.householdId === householdId || account.ownedByUserId === userId) return null
@@ -180,10 +185,10 @@ interface OccurrenceAmounts {
  *
  * - AVERAGE: always monthlyEquivalent
  * - FORWARD_LOOKING: forwardMonthlyEquivalent if set, else monthlyEquivalent.
- *   Note: SavingsEntry.forwardMonthlyEquivalent is not written by recalculateForwardLooking
- *   (only expenses are), so savings entries always fall back to monthlyEquivalent here.
- * - PAY_NO_PAY: scheduledAmount + carriedAmount from the occurrence row, or monthlyEquivalent
- *   if no occurrence has been seeded yet for this month.
+ *   Savings are the same every month, so they have no forward amount and use monthlyEquivalent,
+ *   as the transfer does.
+ * - PAY_NO_PAY: scheduledAmount + carriedAmount for the month (zero when nothing is due, see
+ *   loadMonthObligations), or monthlyEquivalent if the month has no occurrences at all.
  */
 export function resolveEffectiveAmount(
   item: {

@@ -1,10 +1,11 @@
 import { FastifyInstance, FastifyReply } from 'fastify'
-import { Prisma } from '@prisma/client'
+import type { BudgetStatus, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { assertBudgetYearAccess } from '../lib/ownership'
 import { effectiveCurrentMonth, recalculateTransfer } from '../lib/budgetTransfer'
+import { paymentsOpen } from '../lib/yearEnd'
 import { dueAmount, isListable, occurrenceTotals, toOccurrenceItem, toTransferItem, type OccurrenceItem, type OccurrenceKind } from '../lib/occurrences'
 import { buildMonthPayments, occurrenceKey, type TrackedOccurrence } from '../lib/payments'
 
@@ -34,12 +35,19 @@ export async function occurrenceRoutes(fastify: FastifyInstance) {
       reply.status(403).send({ error: 'Forbidden' })
       return null
     }
-    if (forWrite && budgetYear.status === 'RETIRED') {
+    if (forWrite && !paymentsOpen(budgetYear)) {
       reply.status(400).send({ error: 'Retired budget years are read-only', code: 'BUDGET_YEAR_READ_ONLY' })
       return null
     }
     return budgetYear
   }
+
+  /**
+   * The month whose list also shows (and marks) unpaid items from earlier months: the current
+   * month, or December of last year while its payments are still open. Null for closed years.
+   */
+  const overdueMonth = (budgetYear: { status: BudgetStatus; year: number }): number | null =>
+    paymentsOpen(budgetYear) ? Math.min(12, effectiveCurrentMonth(budgetYear.year)) : null
 
   // Manually paid entries only; automatic ones need no reminding
   const manual = { paymentMethod: 'MANUAL' as const }
@@ -100,14 +108,14 @@ export async function occurrenceRoutes(fastify: FastifyInstance) {
     if (!budgetYear) return
 
     const { budgetModel } = budgetYear.household
-    const currentMonth = effectiveCurrentMonth(budgetYear.year)
-    const month = query.data.month ?? Math.min(12, currentMonth)
+    const month = query.data.month ?? Math.min(12, effectiveCurrentMonth(budgetYear.year))
+    const withOverdue = month === overdueMonth(budgetYear)
     const payNoPay = budgetModel === 'PAY_NO_PAY'
     const automatic = { paymentMethod: 'AUTOMATIC' as const }
     const [transfers, items, overdue, automaticExpenses, automaticSavings, manualExpenses, manualSavings] = await Promise.all([
-      listTransfers(budgetYear, month, month === currentMonth),
+      listTransfers(budgetYear, month, withOverdue),
       listItems(id, budgetYear.year, { month }),
-      month === currentMonth ? listOverdue(id, budgetYear.year, month) : [],
+      withOverdue ? listOverdue(id, budgetYear.year, month) : [],
       // Only Pay/No-pay has rows for automatic items (marked paid at month close)
       payNoPay ? prisma.expenseOccurrence.count({ where: { expense: { budgetYearId: id, ...notDeleted, ...automatic }, year: budgetYear.year, month } }) : 0,
       payNoPay ? prisma.savingsOccurrence.count({ where: { savingsEntry: { budgetYearId: id, ...notDeleted, ...automatic }, year: budgetYear.year, month } }) : 0,
@@ -119,9 +127,10 @@ export async function occurrenceRoutes(fastify: FastifyInstance) {
       budgetModel,
       year: budgetYear.year,
       month,
-      isReadOnly: budgetYear.status === 'RETIRED',
-      // Pay/No-pay carries unpaid items into the next month; the other models keep them as overdue
-      carriesOver: payNoPay,
+      isReadOnly: !paymentsOpen(budgetYear),
+      // Pay/No-pay carries unpaid items into the next month of the same year; the other models,
+      // and December, keep them as overdue
+      carriesOver: payNoPay && month < 12,
       // The household's transfer when it's paid by hand: this month's, plus unpaid earlier ones
       transferPaymentMethod: budgetYear.household.transferPaymentMethod,
       transfers,
@@ -228,7 +237,7 @@ export async function occurrenceRoutes(fastify: FastifyInstance) {
 
     const { month } = body.data
     const year = budgetYear.year
-    const months = month === effectiveCurrentMonth(year) ? { lte: month } : month
+    const months = month === overdueMonth(budgetYear) ? { lte: month } : month
     const paidAt = new Date()
 
     await prisma.$transaction(async (tx) => {

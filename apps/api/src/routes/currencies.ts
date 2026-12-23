@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { requireAdmin } from '../plugins/authenticate'
-import { syncRates, BASE_CURRENCY } from '../lib/currency'
+import { setManualRate, syncRates, BASE_CURRENCY } from '../lib/currency'
 
 const CreateCurrencySchema = z.object({
   code: z.string().min(2).max(4).toUpperCase(),
@@ -159,9 +159,8 @@ export async function currencyRoutes(fastify: FastifyInstance) {
     }
 
     if (rate !== undefined) {
-      await prisma.currencyRate.create({
-        data: { currencyCode: upper, rate, baseCurrency: BASE_CURRENCY, fetchedDate: new Date() },
-      })
+      if (upper === BASE_CURRENCY) return reply.status(400).send({ error: 'The base currency always has rate 1' })
+      await setManualRate(upper, rate)
     }
 
     const updated = await prisma.currency.findUnique({ where: { code: upper } })

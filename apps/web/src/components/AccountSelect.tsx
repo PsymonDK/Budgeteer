@@ -4,6 +4,8 @@ import { ACCOUNT_TYPE_LABELS } from '../lib/constants'
 import { inputClass } from '../lib/styles'
 
 interface AccountSelectProps {
+  /** Connects the select to its label. */
+  id: string
   value: string
   onChange: (value: string) => void
   personal: AccountInfo[]
@@ -13,9 +15,9 @@ interface AccountSelectProps {
 }
 
 /** Account picker with "My accounts" and "Household accounts" option groups. */
-export function AccountSelect({ value, onChange, personal, household, children }: AccountSelectProps) {
+export function AccountSelect({ id, value, onChange, personal, household, children }: AccountSelectProps) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
       {children}
       {personal.length > 0 && (
         <optgroup label="My accounts">

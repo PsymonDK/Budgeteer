@@ -109,7 +109,7 @@ export default function HouseholdSwitcher({ currentHouseholdId }: Props) {
               <button
                 onClick={(e) => { e.stopPropagation(); pinMutation.mutate(h.id) }}
                 title={h.id === defaultId ? 'Default household' : 'Set as default'}
-                className="ml-2 text-gray-600 hover:text-amber-400 transition-colors opacity-0 group-hover:opacity-100"
+                className="ml-2 text-gray-500 hover:text-amber-400 transition-colors opacity-0 group-hover:opacity-100"
               >
                 {h.id === defaultId ? <Pin size={13} className="text-amber-400 opacity-100" /> : <PinOff size={13} />}
               </button>
@@ -128,7 +128,7 @@ export default function HouseholdSwitcher({ currentHouseholdId }: Props) {
                 onSubmit={(e) => { e.preventDefault(); createMutation.mutate(newName) }}
                 className="px-4 py-2.5 flex gap-2"
               >
-                <input
+                <input aria-label="Household name"
                   autoFocus
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}

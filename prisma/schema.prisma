@@ -649,11 +649,18 @@ model RefreshToken {
   user      User      @relation(fields: [userId], references: [id])
   userId    String
   expiresAt DateTime
-  // Set when the token is rotated; presenting a revoked token again signals theft
+  // Set when the token is rotated; presenting a revoked token again can signal theft
   revokedAt DateTime?
+  // The sign-in this token descends from (the first token's id), so reuse ends one device's
+  // session. Null on a sign-in's first token and on rows from before families existed
+  familyId  String?
+  // The token this one replaced
+  parentId  String?
   createdAt DateTime  @default(now())
 
   @@index([userId])
+  @@index([familyId])
+  @@index([parentId])
 }
 
 model Automation {

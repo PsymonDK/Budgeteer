@@ -5,15 +5,17 @@ const KIND_LABELS = { salary: 'Salary record', override: 'Monthly override', bon
 
 /** Deleted salary records, overrides, bonuses and tax cards for this user, restorable. */
 export function IncomeTrashTab({ targetUserId, fmt }: { targetUserId: string | undefined; fmt: (v: number | string, suffix?: string) => string }) {
-  const { data: items = [], isLoading } = useIncomeTrash(targetUserId)
+  const { data: items = [], isLoading, isLoadingError } = useIncomeTrash(targetUserId)
   const restore = useRestoreFromTrash()
 
   if (isLoading) return <p className="text-gray-500 text-sm">Loading…</p>
 
+  if (isLoadingError) return null
+
   if (items.length === 0) {
     return (
       <div className="bg-gray-900 border border-gray-800 rounded-xl py-12 text-center">
-        <Trash size={24} className="mx-auto text-gray-600 mb-3" />
+        <Trash size={24} className="mx-auto text-gray-500 mb-3" />
         <p className="text-gray-500 text-sm">The trash is empty.</p>
       </div>
     )
@@ -37,7 +39,7 @@ export function IncomeTrashTab({ targetUserId, fmt }: { targetUserId: string | u
             </div>
             {item.netAmount !== null && (
               <span className="text-sm tabular-nums text-gray-300">
-                {fmt(item.netAmount, item.currencyCode ?? undefined)} <span className="text-xs text-gray-600">net</span>
+                {fmt(item.netAmount, item.currencyCode ?? undefined)} <span className="text-xs text-gray-500">net</span>
               </span>
             )}
             <button

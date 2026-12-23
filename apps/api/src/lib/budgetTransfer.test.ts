@@ -3,7 +3,9 @@ import { Decimal } from '@prisma/client/runtime/client'
 import {
   carryFromClosedMonth,
   effectiveCurrentMonth,
+  monthObligations,
   planMonthClose,
+  planTransfers,
   trackingScheduledAmount,
   planOccurrenceSync,
   sumMonthObligations,
@@ -20,6 +22,40 @@ describe('effectiveCurrentMonth', () => {
   it('treats past years as fully elapsed and future years as not started', () => {
     expect(effectiveCurrentMonth(2025, now)).toBe(13)
     expect(effectiveCurrentMonth(2027, now)).toBe(1)
+  })
+})
+
+describe('planTransfers', () => {
+  const months = (statuses: Record<number, string>) => new Map(Object.entries(statuses).map(([m, status]) => [Number(m), { status }]))
+
+  it('leaves past planned months and paid months alone', () => {
+    const plan = planTransfers(months({ 1: 'PAID', 2: 'PENDING', 3: 'PENDING', 4: 'ADJUSTED' }), 3, () => d(100))
+    expect(plan.map((p) => p.month)).toEqual([3, 5, 6, 7, 8, 9, 10, 11, 12])
+  })
+
+  it('fills in past months that never had a transfer', () => {
+    const plan = planTransfers(new Map(), 6, (m) => (m < 6 ? d(80) : d(100)))
+    expect(plan).toHaveLength(12)
+    expect(plan[0].amount.toNumber()).toBe(80)
+    expect(plan[11].amount.toNumber()).toBe(100)
+  })
+})
+
+describe('monthObligations', () => {
+  const row = (entryId: string, status: string, scheduled: number, carried = 0) =>
+    ({ kind: 'expense' as const, entryId, status, scheduledAmount: d(scheduled), carriedAmount: d(carried) })
+
+  it('counts paid rows, and nothing for entries without a row or carried away', () => {
+    const of = monthObligations([row('rent', 'PAID', 500, 20), row('moved', 'SKIPPED', 70)])
+    expect(of('expense', 'rent')?.scheduledAmount.toNumber()).toBe(500)
+    expect(of('expense', 'rent')?.carriedAmount.toNumber()).toBe(20)
+    expect(of('expense', 'moved')?.scheduledAmount.toNumber()).toBe(0)
+    expect(of('expense', 'insurance')?.scheduledAmount.toNumber()).toBe(0)
+    expect(of('savings', 'rent')?.scheduledAmount.toNumber()).toBe(0)
+  })
+
+  it('is undefined for a month without any rows', () => {
+    expect(monthObligations([])('expense', 'rent')).toBeUndefined()
   })
 })
 

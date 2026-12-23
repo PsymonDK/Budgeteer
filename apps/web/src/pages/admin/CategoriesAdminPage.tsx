@@ -26,7 +26,7 @@ export function CategoriesAdminPage() {
   // Edit form state
   const [editName, setEditName] = useState('')
 
-  const { data: categories = [], isLoading } = useQuery<Category[]>({
+  const { data: categories = [], isLoading, isLoadingError } = useQuery<Category[]>({
     queryKey: qk.categoriesAdmin(),
     queryFn: async () => (await api.get<Category[]>('/categories')).data,
   })
@@ -122,7 +122,7 @@ export function CategoriesAdminPage() {
         </button>
       </div>
 
-      {isLoading ? (
+      {isLoadingError ? null : isLoading ? (
         <div className="text-gray-500 text-sm">Loading…</div>
       ) : tab === 'system' ? (
         <SystemCategoryTable
@@ -144,8 +144,8 @@ export function CategoriesAdminPage() {
         <Modal title="Add system category" onClose={() => setAddOpen(false)} size="sm">
           <form onSubmit={handleAdd} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="categories-admin-page-name" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="categories-admin-page-name"
                 className={inputClass}
                 placeholder="e.g. Entertainment"
                 value={addName}
@@ -155,8 +155,8 @@ export function CategoriesAdminPage() {
               />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Type</label>
-              <select
+              <label htmlFor="categories-admin-page-type" className="block text-sm text-gray-400 mb-1">Type</label>
+              <select id="categories-admin-page-type"
                 className={inputClass}
                 value={addType}
                 onChange={(e) => setAddType(e.target.value as 'EXPENSE' | 'SAVINGS')}
@@ -182,8 +182,8 @@ export function CategoriesAdminPage() {
         <Modal title="Rename category" onClose={() => setEditTarget(null)} size="sm">
           <form onSubmit={handleEdit} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Name</label>
-              <input
+              <label htmlFor="categories-admin-page-name-2" className="block text-sm text-gray-400 mb-1">Name</label>
+              <input id="categories-admin-page-name-2"
                 className={inputClass}
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}

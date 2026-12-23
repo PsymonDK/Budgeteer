@@ -30,6 +30,11 @@ interface SankeyExtLink {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
+// A node's name and amount take two lines; nodes this far apart keep them from overlapping
+const LABEL_HEIGHT = 28
+// Room per node in the fullest column, so padding doesn't squeeze the flows themselves
+const MIN_NODE_SPACE = 40
+
 const FALLBACK_COLORS = [...SERIES]
 
 // Fixed colors for well-known deduction node IDs
@@ -60,7 +65,7 @@ export function SankeyChart({ data, currency = '', height: heightProp }: { data:
 
   const compute = useCallback(() => {
     const width = containerRef.current?.clientWidth ?? 800
-    const height = heightProp ?? 400
+    const minHeight = heightProp ?? 400
     const nodeIndexMap = new Map(data.nodes.map((n, i) => [n.id, i]))
     const sankeyNodes: SankeyExtNode[] = data.nodes.map((n) => ({ ...n }))
     const sankeyLinks = data.links
@@ -74,16 +79,25 @@ export function SankeyChart({ data, currency = '', height: heightProp }: { data:
     if (sankeyNodes.length === 0 || sankeyLinks.length === 0) { setSvgContent(null); return }
 
     try {
-      const layout = sankey<SankeyExtNode, { source: number; target: number; value: number }>()
+      const layOut = (chartHeight: number) => sankey<SankeyExtNode, { source: number; target: number; value: number }>()
         .nodeId((d) => d.index ?? 0)
         .nodeWidth(18)
-        .nodePadding(12)
-        .extent([[1, 1], [width - 1, height - 6]])
+        .nodePadding(LABEL_HEIGHT)
+        // Half a label of room above and below, for tiny nodes at the edges
+        .extent([[1, LABEL_HEIGHT / 2], [width - 1, chartHeight - LABEL_HEIGHT / 2]])({
+          nodes: sankeyNodes.map((d, i) => ({ ...d, index: i })),
+          links: sankeyLinks.map((l) => ({ ...l })),
+        })
 
-      const graph = layout({
-        nodes: sankeyNodes.map((d, i) => ({ ...d, index: i })),
-        links: sankeyLinks,
-      })
+      let height = minHeight
+      let graph = layOut(height)
+      const perColumn = new Map<number, number>()
+      for (const n of graph.nodes) perColumn.set(n.x0 ?? 0, (perColumn.get(n.x0 ?? 0) ?? 0) + 1)
+      const needed = Math.max(...perColumn.values()) * MIN_NODE_SPACE
+      if (needed > height) {
+        height = needed
+        graph = layOut(height)
+      }
 
       setSvgContent({
         nodes: graph.nodes as unknown as SankeyExtNode[],

@@ -44,7 +44,7 @@ export function AccountFilterChips({ accounts, selected, setSelected, className 
         </button>
       ))}
       {selected.size > 0 && (
-        <button onClick={() => setSelected(new Set())} className="text-xs text-gray-600 hover:text-gray-400 transition-colors ml-1">
+        <button onClick={() => setSelected(new Set())} className="text-xs text-gray-500 hover:text-gray-400 transition-colors ml-1">
           Clear
         </button>
       )}

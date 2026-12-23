@@ -129,6 +129,14 @@ export async function userRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: 'User not found' })
     }
 
+    // An admin can't lock themselves out; another admin has to do it, so one always remains
+    if (id === request.user.sub) {
+      const { role, isActive, isProxy } = result.data
+      if ((role !== undefined && role !== existing.role) || isActive === false || isProxy === true) {
+        return reply.status(400).send({ error: "You can't change your own role or deactivate your own account. Ask another administrator.", code: 'SELF_LOCKOUT' })
+      }
+    }
+
     // Check email uniqueness if changing it
     if (result.data.email && result.data.email !== existing.email) {
       const taken = await prisma.user.findUnique({ where: { email: result.data.email } })

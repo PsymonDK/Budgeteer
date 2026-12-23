@@ -12,7 +12,7 @@ function getMonthValues(expense: Expense): (number | null)[] {
   return expense.monthSchedule.map((v) => (v === null ? null : parseFloat(v)))
 }
 
-export function ExpenseCalendar({ expenses, fmt }: { expenses: Expense[]; fmt: (v: number | string) => string }) {
+export function ExpenseCalendar({ expenses, fmt, currency }: { expenses: Expense[]; fmt: (v: number | string) => string; currency: string }) {
   const rows = expenses.map((e) => {
     const values = getMonthValues(e)
     return { expense: e, values, rowTotal: values.reduce<number>((s, v) => s + (v ?? 0), 0) }
@@ -29,7 +29,15 @@ export function ExpenseCalendar({ expenses, fmt }: { expenses: Expense[]; fmt: (
     return { background: `rgba(251, 191, 36, ${opacity / 100})` }
   }
 
+  // A yearly expense without a month is counted at the end of the year; say so, it's only a default
+  const isAssumedMonth = (e: Expense) => e.frequency === 'ANNUAL' && e.startMonth === null && e.endMonth === null
+  const hasAssumed = expenses.some(isAssumedMonth)
+
   return (
+    <div>
+    <p className="mb-2 text-xs text-gray-400">
+      Amounts in {currency}.{hasAssumed && ' * No month set, so it is shown in December. Edit the expense to choose its month.'}
+    </p>
     <div className="overflow-x-auto rounded-xl border border-gray-800">
       <table className="w-full text-xs border-separate border-spacing-0">
         <thead>
@@ -49,11 +57,11 @@ export function ExpenseCalendar({ expenses, fmt }: { expenses: Expense[]; fmt: (
               <td className="sticky left-0 z-10 bg-gray-950 group-hover:bg-gray-900 border-b border-r border-gray-800/60 px-3 py-2 transition-colors">
                 <div className="flex items-center gap-1.5">
                   {e.category.icon && (
-                    <CategoryIcon name={e.category.icon} size={12} className="text-gray-600 shrink-0" />
+                    <CategoryIcon name={e.category.icon} size={12} className="text-gray-500 shrink-0" />
                   )}
                   <span className="text-gray-200 truncate max-w-[140px]" title={e.label}>{e.label}</span>
                   {RECURRING_FREQS.has(e.frequency) && (
-                    <span className="text-gray-600 shrink-0" title="Monthly recurring">↻</span>
+                    <span className="text-gray-500 shrink-0" title="Monthly recurring">↻</span>
                   )}
                 </div>
               </td>
@@ -62,7 +70,7 @@ export function ExpenseCalendar({ expenses, fmt }: { expenses: Expense[]; fmt: (
                   <td key={i} className="border-b border-gray-800/40 px-2 py-2 text-right text-gray-700">—</td>
                 ) : (
                   <td key={i} className="border-b border-gray-800/40 px-2 py-2 text-right tabular-nums text-gray-200" style={heatBg(v)}>
-                    {fmt(v)}
+                    {fmt(v)}{isAssumedMonth(e) && <span title="No month set, so it is shown in December">*</span>}
                   </td>
                 )
               )}
@@ -88,6 +96,7 @@ export function ExpenseCalendar({ expenses, fmt }: { expenses: Expense[]; fmt: (
           </tr>
         </tfoot>
       </table>
+    </div>
     </div>
   )
 }

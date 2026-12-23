@@ -31,7 +31,7 @@ export function useIncomeData(activeTab: Tab) {
 
   const { data: currencies = [] } = useCurrencies()
 
-  const { data: jobs = [], isLoading } = useQuery<Job[]>({
+  const { data: jobs = [], isLoading, isLoadingError: jobsFailed } = useQuery<Job[]>({
     queryKey: qk.jobs(targetUserId),
     queryFn: async () => (await api.get<Job[]>(`/users/${targetUserId}/jobs`)).data,
     enabled: !!targetUserId,
@@ -86,6 +86,6 @@ export function useIncomeData(activeTab: Tab) {
 
   return {
     isProxy, targetUserId, proxyUserName, baseCurrency, currencies,
-    jobs, isLoading, households, allJobsOverrides, allJobsBonuses, taxCards,
+    jobs, isLoading, jobsFailed, households, allJobsOverrides, allJobsBonuses, taxCards,
   }
 }

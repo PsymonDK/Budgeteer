@@ -37,7 +37,7 @@ export function CategoriesPage() {
 
   const { data: household } = useHouseholdDetail(householdId)
 
-  const { data: categories = [], isLoading } = useCategories(householdId)
+  const { data: categories = [], isLoading, isLoadingError } = useCategories(householdId)
 
   const isHouseholdAdmin = household?.myRole === 'ADMIN' || me?.role === 'SYSTEM_ADMIN'
   const isSystemAdmin = me?.role === 'SYSTEM_ADMIN'
@@ -131,7 +131,7 @@ export function CategoriesPage() {
         {createWarning && (
           <div className="mb-6 bg-orange-950 border border-orange-700 text-orange-300 px-4 py-3 rounded-lg text-sm flex items-center justify-between">
             <span>{createWarning}</span>
-            <button onClick={() => setCreateWarning('')} className="text-orange-500 hover:text-orange-300 ml-4">×</button>
+            <button onClick={() => setCreateWarning('')} className="text-orange-400 hover:text-orange-300 ml-4">×</button>
           </div>
         )}
 
@@ -149,7 +149,7 @@ export function CategoriesPage() {
             )}
           </div>
 
-          {isLoading ? (
+          {isLoadingError ? null : isLoading ? (
             <PageLoader />
           ) : customExpenseCategories.length === 0 ? (
             <p className="text-gray-500 text-sm">No custom expense categories yet.</p>
@@ -190,7 +190,7 @@ export function CategoriesPage() {
                           {isHouseholdAdmin && (
                             <button
                               onClick={() => { setDeleteTarget(c); setReplacementId(''); setDeleteError('') }}
-                              className="text-xs text-red-500 hover:text-red-400 transition-colors"
+                              className="text-xs text-red-400 hover:text-red-300 transition-colors"
                             >
                               Delete
                             </button>
@@ -220,7 +220,7 @@ export function CategoriesPage() {
             )}
           </div>
 
-          {isLoading ? (
+          {isLoadingError ? null : isLoading ? (
             <PageLoader />
           ) : customSavingsCategories.length === 0 ? (
             <p className="text-gray-500 text-sm">No custom savings categories yet.</p>
@@ -261,7 +261,7 @@ export function CategoriesPage() {
                           {isHouseholdAdmin && (
                             <button
                               onClick={() => { setDeleteTarget(c); setReplacementId(''); setDeleteError('') }}
-                              className="text-xs text-red-500 hover:text-red-400 transition-colors"
+                              className="text-xs text-red-400 hover:text-red-300 transition-colors"
                             >
                               Delete
                             </button>
@@ -316,7 +316,7 @@ export function CategoriesPage() {
                       <td className="px-4 py-3 text-right">
                         <button
                           onClick={() => { setDeleteTarget(c); setReplacementId(''); setDeleteError('') }}
-                          className="text-xs text-red-500 hover:text-red-400 transition-colors"
+                          className="text-xs text-red-400 hover:text-red-300 transition-colors"
                         >
                           Delete
                         </button>
@@ -336,8 +336,8 @@ export function CategoriesPage() {
         <Modal title={`New custom ${createType === 'SAVINGS' ? 'savings' : 'expense'} category`} onClose={() => setShowCreate(false)}>
           <form onSubmit={handleCreate} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Name</label>
-              <input
+              <label htmlFor="categories-page-name" className="block text-sm font-medium text-gray-300 mb-1">Name</label>
+              <input id="categories-page-name"
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
@@ -348,9 +348,9 @@ export function CategoriesPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Icon <span className="text-gray-600 font-normal">(optional)</span>
-              </label>
+              <p className="block text-sm font-medium text-gray-300 mb-1">
+                Icon <span className="text-gray-500 font-normal">(optional)</span>
+              </p>
               <div className="flex items-center gap-2">
                 {newIcon ? (
                   <span className="flex items-center gap-2 text-sm text-gray-300">
@@ -358,7 +358,7 @@ export function CategoriesPage() {
                     {newIcon}
                   </span>
                 ) : (
-                  <span className="text-sm text-gray-600">None selected</span>
+                  <span className="text-sm text-gray-500">None selected</span>
                 )}
                 <button
                   type="button"
@@ -413,8 +413,8 @@ export function CategoriesPage() {
                     Choose a replacement category before deleting.
                   </p>
                   <div>
-                    <label className="block text-sm font-medium text-gray-300 mb-1">Reassign to</label>
-                    <select
+                    <label htmlFor="categories-page-reassign-to" className="block text-sm font-medium text-gray-300 mb-1">Reassign to</label>
+                    <select id="categories-page-reassign-to"
                       value={replacementId}
                       onChange={(e) => setReplacementId(e.target.value)}
                       required
