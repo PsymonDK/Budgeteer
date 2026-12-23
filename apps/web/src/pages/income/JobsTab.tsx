@@ -11,7 +11,7 @@ interface JobsTabProps {
   isFailed: boolean
   households: Household[]
   taxCards: Record<string, TaxCardSettings[]>
-  fmt: (v: number | string) => string
+  fmt: (v: number | string, suffix?: string) => string
   jobEditor: JobEditor
   salaryEditor: SalaryEditor
   taxCardEditor: TaxCardEditor

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Currency on the job card (#307)** — a salary in another currency, and the amounts allocated to households from it, are shown with that currency instead of the base currency. Only the label was wrong; budgets already converted the amounts.
+
 ## [0.60.0] - 2026-12-23 — Forecast, calculated bonuses and year-end fixes
 
 ### Added
