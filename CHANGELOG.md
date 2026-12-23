@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **An agent can handle a whole month at once (#330)** — give your agent the month's payslips and bills. It compares them with what Budgeteer expects for the month, finds what is missing or has changed, and shows one numbered list, with warnings and the new monthly totals, that you answer once. For this it can now also add or change a job, set how much of a job's income counts in a household, and mark a manual payment as paid. A new job and its payslip can be in the same list. Everything can be undone under Profile → Access; undoing a new job deletes it, once its pay and share are undone.
 - **Automatic test of agent access (#328)** — `npm run test:agents` uses a running copy of Budgeteer the way an AI agent does: it reads, proposes a change, saves it, checks the figures and undoes it, and tries misread payslips and changes that must be refused. It cleans up after itself and only runs on this computer. Every pull request is tested this way with made-up data.
 
 ## [0.63.0] - 2026-12-23 — AI agents can read and update your budget

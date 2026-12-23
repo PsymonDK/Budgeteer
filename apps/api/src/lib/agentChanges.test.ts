@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Decimal } from '@prisma/client/runtime/client'
 import {
-  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, netFromLines, payslipMismatch, PrepareChangeSchema,
+  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, listConflicts, monthlyDifference, netFromLines, payslipMismatch, PrepareChangeSchema,
   snapshot, toPayslipLines, unusualPayWarning,
 } from './agentChanges'
 
@@ -128,5 +128,32 @@ describe('PrepareChangeSchema', () => {
   it('refuses amounts as text and dates that do not exist', () => {
     expect(PrepareChangeSchema.safeParse({ ...payslip, grossAmount: '30.000,00' }).success).toBe(false)
     expect(PrepareChangeSchema.safeParse({ kind: 'SALARY', effectiveFrom: '2026-02-30', grossAmount: 1, currencyCode: 'DKK' }).success).toBe(false)
+  })
+})
+
+describe('several changes as one list', () => {
+  const add = (kind: 'PAYSLIP' | 'EXPENSE' | 'INCOME_SHARE', title: string, after: Record<string, unknown> = {}) =>
+    ({ kind, action: 'ADD', title, parentId: 'p1', recordId: null, after })
+  const update = (recordId: string) => ({ kind: 'EXPENSE' as const, action: 'UPDATE', title: 'Internet', parentId: 'p1', recordId, after: {} })
+
+  it('notices two changes to the same record, or two new ones for the same thing', () => {
+    expect(listConflicts([update('e1'), add('PAYSLIP', 'Payslip May 2026'), update('e1')])[0]).toContain('Changes 1 and 3')
+    expect(listConflicts([add('PAYSLIP', 'Payslip May 2026'), add('PAYSLIP', 'Payslip May 2026')])).toHaveLength(1)
+    expect(listConflicts([add('EXPENSE', 'Internet'), add('EXPENSE', 'internet')])).toHaveLength(1)
+  })
+
+  it('leaves different records alone', () => {
+    expect(listConflicts([
+      update('e1'), update('e2'), add('PAYSLIP', 'Payslip May 2026'), add('PAYSLIP', 'Payslip June 2026'),
+      add('INCOME_SHARE', 'Share of income', { householdId: 'h1' }), add('INCOME_SHARE', 'Share of income', { householdId: 'h2' }),
+    ])).toEqual([])
+  })
+
+  it('adds up what the entries do to the monthly average', () => {
+    expect(monthlyDifference([
+      { before: null, after: { monthlyEquivalent: '100.10' } },
+      { before: { monthlyEquivalent: '50.20' }, after: { monthlyEquivalent: '70.40' } },
+      { before: { monthlyEquivalent: '30.00' }, after: null },
+    ])).toBe(90.3)
   })
 })

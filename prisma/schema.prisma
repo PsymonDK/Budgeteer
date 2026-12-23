@@ -129,6 +129,11 @@ enum AgentChangeKind {
   PAYSLIP
   SALARY
   BONUS
+  JOB
+  // How much of a job's income counts in a household, a HouseholdIncomeAllocation
+  INCOME_SHARE
+  // Marking a bill or savings payment of one month as paid
+  PAYMENT
 }
 
 enum AgentChangeAction {
@@ -732,7 +737,8 @@ model AgentChange {
   // What it's about ("Internet") and where it belongs ("Home 2026", or the job)
   title     String
   context   String
-  // The budget year (expense, savings) or job (income) the record belongs to
+  // The budget year (expense, savings, payment), job (income) or user (job) the record belongs to.
+  // For income of a job that is prepared but not saved yet: the id of that change
   parentId  String
   // Null until an added record exists
   recordId  String?
@@ -741,6 +747,8 @@ model AgentChange {
   // The record's stored fields before and after, to refuse a stale save or undo and to restore
   before    Json?
   after     Json?
+  // What to point out before saving: [string]
+  warnings  Json              @default("[]")
   // What is shown: [{ label, from, to, currency? }]
   changes   Json
   // A prepared change can be saved until then

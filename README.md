@@ -139,7 +139,7 @@ claude mcp add --scope user --transport http budgeteer http://192.168.1.10:7272/
 ```
 
 - Tokens act as the user who made them, in that user's households only. They never have administrator rights.
-- A token is read-only unless you choose **Read and make changes** when creating it. The agent can then add, change and remove expenses, savings and your own payslips, salaries and bonuses. It is told to show you each change with old and new values, and to save only after you say yes in the chat. Budgeteer can't see the chat, so check the figures before you answer, and keep your agent's own approval prompt on for the `save_changes` tool.
+- A token is read-only unless you choose **Read and make changes** when creating it. The agent can then add, change and remove expenses, savings and your own payslips, salaries and bonuses, add or change a job and its share to a household, and mark manual payments as paid. That only records a payment; no money is moved. It is told to show you each change with old and new values, and to save only after you say yes in the chat. Budgeteer can't see the chat, so check the figures before you answer, and keep your agent's own approval prompt on for the `save_changes` tool.
 - **Profile → Access** lists what agents changed and can undo each change.
 - The agent has to reach your server. On your own devices that works over the home network, Tailscale or a VPN. Cloud chats connect from their provider's servers and would need a public HTTPS address; opening Budgeteer to the internet for that isn't recommended.
 - What an agent reads is sent to its AI provider, unless the model runs on your own hardware.
@@ -147,6 +147,8 @@ claude mcp add --scope user --transport http budgeteer http://192.168.1.10:7272/
 - Changing your password revokes all your tokens.
 
 Example: "Here is my December payslip, please enter it" followed by the text or the file. The agent answers with the values it would save and anything that looks odd.
+
+Or do a whole month at once: "Here are my payslips and bills for December, what is missing in Budgeteer?" The agent compares them with what the month expects and shows one numbered list, so you can answer "yes" or "all but 3". Budgeteer doesn't store a different amount for a single month, so for a bill that differs, the agent asks whether to change the budget.
 
 Scripts can use the same token on the API's `GET` routes, for example `curl -H "Authorization: Bearer bgt_..." http://192.168.1.10:7272/api/me/summary`. The routes are listed in [docs/architecture.md](docs/architecture.md#api-structure).
 

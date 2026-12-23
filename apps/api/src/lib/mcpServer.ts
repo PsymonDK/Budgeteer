@@ -56,10 +56,17 @@ const query = (params: Record<string, string | number | undefined>) => {
 const READ_ONLY = 'They cannot change anything: that needs an access token that may make changes, created under Profile > Access.'
 
 const MAKING_CHANGES = `The user can also have you enter things, for example from a payslip or a bill they paste. Always in this order:
-1. Read what is there first (get_my_income, list_expenses, list_savings), so you change the right record instead of adding a second one.
+1. Read what is there first (get_month_overview, get_my_income, list_expenses, list_savings), so you change the right record instead of adding a second one.
 2. Call the prepare_ tool for each change. It checks the change and returns what would be saved. Nothing is saved yet.
-3. Show the user every change it returned: all old and new values and every warning, in plain words. Ask whether to save, and stop there until they answer.
+3. Show the user every change it returned: all old and new values and every warning, in plain words. Ask whether to save, and stop there until they answer. With more than one change, call review_changes and show them as its one numbered list, so the user answers once.
 4. Call save_changes only after the user said yes to those exact changes in this conversation, after seeing them. If they correct something, prepare it again and show it again. A request to enter something is not that yes.
+
+When the user gives you a month's payslips and bills, or asks what a month still needs:
+1. Call get_month_overview for that month, and list_expenses for how the bills are budgeted.
+2. Read every document and match it to a job, an expense or a savings entry. Prepare only what is missing or different. A manual payment the documents show was paid can be marked with prepare_payment.
+3. An expense's amount is what is budgeted every time it's paid. When a single bill differs, ask whether the budget should change from now on or stay: Budgeteer doesn't store a different amount for one month.
+4. For a job that isn't in Budgeteer, use prepare_job, then pass the id it returns as jobId for its salary, payslip and prepare_income_share. Ask for the first day and the household's share when you don't know them.
+5. Show the list from review_changes in one message, together with: documents that need no change, documents you could not match or read, and what the overview expects but no document covers, such as a job without a payslip or an unpaid bill. Ask once, and save only the numbers the user agrees to.
 
 Rules for figures:
 - Copy amounts from the document. Never estimate, round or fill in a figure that is missing or hard to read: ask the user.
@@ -238,6 +245,57 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
     inputSchema: z.object({ householdId, a: z.string().describe('Budget year id'), b: z.string().describe('Budget year id to compare with') }),
   }, async (args) => read(`/households/${await resolveHousehold(args.householdId)}/compare${query({ a: args.a, b: args.b })}`))
 
+  readTool('get_month_overview', {
+    title: 'A month in detail',
+    description: "What Budgeteer has and expects for one month: the user's own jobs with their pay and whether the month's payslip is entered, bonuses paid, and every expense and savings payment due, with whether it is paid. Start here to find what is missing or has changed.",
+    inputSchema: z.object({
+      householdId,
+      year: year.optional().describe('Default: the current year'),
+      month: z.number().int().min(1).max(12).optional().describe('1 to 12. Default: the current month'),
+    }),
+  }, async (args) => {
+    const now = new Date()
+    const [y, m] = [args.year ?? now.getFullYear(), args.month ?? now.getMonth() + 1]
+    const period = `${y}-${String(m).padStart(2, '0')}`
+    const household = await resolveHousehold(args.householdId)
+    const [years, jobs, history] = await Promise.all([
+      read<BudgetYearRow[]>(`/households/${household}/budget-years`),
+      read<{ id: string; name: string; employer: string | null }[]>(`/users/${userId}/jobs`),
+      read<{ buckets: { perJob: { jobId: string; gross: number; net: number }[] }[] }>(`/users/${userId}/income/history${query({ from: period, to: period })}`),
+    ])
+
+    const income = await Promise.all((history.buckets[0]?.perJob ?? []).map(async ({ jobId, gross, net }) => {
+      const job = jobs.find((j) => j.id === jobId)
+      const [overrides, bonuses] = await Promise.all([
+        read<{ id: string; month: number }[]>(`/jobs/${jobId}/overrides${query({ year: y })}`),
+        read<{ paymentDate: string }[]>(`/jobs/${jobId}/bonuses`),
+      ])
+      return {
+        jobId, name: job?.name, employer: job?.employer, gross, net,
+        payslipId: overrides.find((o) => o.month === m)?.id ?? null,
+        // Without one, gross and net are the usual salary
+        hasPayslip: overrides.some((o) => o.month === m),
+        monthsWithPayslip: overrides.map((o) => o.month).sort((a, b) => a - b),
+        bonuses: bonuses.filter((b) => b.paymentDate.startsWith(period)),
+      }
+    }))
+
+    const budgetYear = years.find((row) => row.year === y && row.status !== 'SIMULATION')
+    if (!budgetYear) return { period, income, payments: [], note: `This household has no budget for ${y}.` }
+    const [{ items: payments, totals }, tracked] = await Promise.all([
+      read<{ items: { kind: string; entryId: string }[]; totals: unknown }>(`/budget-years/${budgetYear.id}/payments${query({ month: m })}`),
+      read<{ items: { id: string; kind: string; entryId: string }[]; overdue: { id: string; kind: string; label: string; month: number; dueAmount: string }[] }>(`/budget-years/${budgetYear.id}/occurrences${query({ month: m })}`),
+    ])
+    return {
+      period,
+      budgetYearId: budgetYear.id,
+      income,
+      payments: payments.map((p) => ({ ...p, paymentId: tracked.items.find((o) => o.kind === p.kind && o.entryId === p.entryId)?.id })),
+      paymentTotals: totals,
+      unpaidFromEarlierMonths: tracked.overdue.map(({ id, kind, label, month, dueAmount }) => ({ paymentId: id, kind, label, month, amount: dueAmount })),
+    }
+  })
+
   if (canWrite) addChangeTools()
   return server
 
@@ -302,6 +360,37 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
       annotations,
     }, async (args) => prepare({ ...args, kind: 'BONUS' }))
 
+    tool('prepare_job', {
+      title: 'Prepare a new or changed job',
+      description: `One of the user's own jobs, new or changed, for example to end it. A new job has no pay yet: prepare its salary or payslip too, with the id this returns as jobId. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.JOB,
+      annotations,
+    }, async (args) => prepare({ ...args, kind: 'JOB' }))
+
+    tool('prepare_income_share', {
+      title: "Prepare a job's share to a household",
+      description: `How much of a job's income counts in a household's budget, from its active budget year on. Without a share a job counts in no household. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.INCOME_SHARE,
+      annotations,
+    }, async ({ householdId: id, ...args }) => prepare({ kind: 'INCOME_SHARE' as const, ...args, ...{ householdId: decodeURIComponent(await resolveHousehold(id)) } }))
+
+    tool('prepare_payment', {
+      title: 'Prepare marking a payment as paid',
+      description: `Marks one month's payment of an expense or savings entry as paid, or as not paid. Only for payments made by hand (MANUAL) that have a paymentId in get_month_overview. It only records it: no money is moved. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.PAYMENT,
+      annotations,
+    }, async (args) => prepare({ ...args, kind: 'PAYMENT' }))
+
+    readTool('review_changes', {
+      title: 'Prepared changes as one list',
+      description: 'Puts prepared changes in one numbered list to show the user, with warnings, changes that conflict, and what they do to the monthly expenses and savings together. Saves nothing. Use it whenever there is more than one change.',
+      inputSchema: z.object({ changeIds: z.array(z.string()).min(1).max(50).describe('Ids returned by the prepare_ tools') }),
+    }, async ({ changeIds }) => ({
+      ...await read<object>(`/users/me/agent-changes/prepared${query({ ids: changeIds.join(',') })}`),
+      saved: false,
+      next: 'Not saved yet. Show the user the whole list with every value and warning, ask once, and wait for the answer. Then call save_changes with the ids of the numbers they agreed to.',
+    }))
+
     tool('prepare_removal', {
       title: 'Prepare removing a record',
       description: `Removes an expense, savings entry, payslip, salary or bonus. It goes to the trash, from where it can be restored. ${NOT_SAVED}`,
@@ -313,14 +402,20 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
       title: 'Save prepared changes',
       description: 'Saves prepared changes in Budgeteer, exactly as they were returned. Only call this after the user saw these changes in this conversation and answered yes. Never call it in the same turn as a prepare_ tool.',
       inputSchema: z.object({
-        changeIds: z.array(z.string()).min(1).max(30).describe('Ids returned by the prepare_ tools, only those the user agreed to'),
+        changeIds: z.array(z.string()).min(1).max(50).describe('Ids returned by the prepare_ tools, only those the user agreed to'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true },
     }, async ({ changeIds }) => {
       // One at a time: each has its own answer, and one that fails doesn't stop the others
       const results: object[] = []
-      for (const id of changeIds) {
+      const queue = changeIds.map((id) => ({ id, waited: false }))
+      for (const { id, waited } of queue) {
         const { status, body } = await api('POST', `/users/me/agent-changes/${encodeURIComponent(id)}/save`)
+        // Income of a new job that comes later in the list
+        if (!waited && (body as { code?: string } | null)?.code === 'JOB_NOT_SAVED') {
+          queue.push({ id, waited: true })
+          continue
+        }
         results.push(status < 400 ? { saved: true, ...(body as object) } : { saved: false, id, error: (body as { error?: string } | null)?.error ?? `Status ${status}` })
       }
       return results
@@ -334,7 +429,7 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
 
     tool('undo_change', {
       title: 'Undo a saved change',
-      description: 'Takes back a change that was saved with save_changes: an added record goes to the trash, a changed one gets its old values, a removed one comes back. Only when the user asks for it.',
+      description: 'Takes back a change that was saved with save_changes: an added record goes to the trash, a changed one gets its old values, a removed one comes back. To take back a new job, undo its income first. Only when the user asks for it.',
       inputSchema: z.object({ changeId: z.string() }),
       annotations: { readOnlyHint: false, destructiveHint: true },
     }, async ({ changeId }) => call('POST', `/users/me/agent-changes/${encodeURIComponent(changeId)}/undo`))

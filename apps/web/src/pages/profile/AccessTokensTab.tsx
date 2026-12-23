@@ -27,7 +27,7 @@ const SCOPE_OPTIONS: { value: ApiToken['scope']; label: string; hint: string }[]
   {
     value: 'WRITE',
     label: 'Read and make changes',
-    hint: 'Can also enter your income, expenses and savings. The agent is told to show you each change and wait for your yes in the chat. Budgeteer can\'t check that it asked, but lists every change here so you can undo it.',
+    hint: 'Can also enter your income, jobs, expenses and savings, and mark payments as paid. The agent is told to show you each change and wait for your yes in the chat. Budgeteer can\'t check that it asked, but lists every change here so you can undo it.',
   },
 ]
 

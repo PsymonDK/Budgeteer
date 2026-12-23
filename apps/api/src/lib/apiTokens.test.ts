@@ -62,7 +62,7 @@ describe('apiTokenDenial', () => {
 
   it.each([
     ['POST', '/users/me/api-tokens'], ['POST', '/users/me/change-password'], ['PATCH', '/budget-years/:id/expenses/bulk'],
-    ['POST', '/jobs/:id/taxcard'], ['PUT', '/income/:id/allocations/:householdId'],
+    ['POST', '/jobs/:id/taxcard'], ['DELETE', '/income/:id/allocations/:householdId'], ['DELETE', '/users/:id/jobs/:jobId'],
   ])('never allows %s %s', (method, route) => {
     expect(denial(method, route, 'WRITE', APPLY_KEY)).toBe('API_TOKEN_NOT_ALLOWED')
   })
