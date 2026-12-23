@@ -302,7 +302,7 @@ export function DashboardPage() {
                 currentTransfer={currentTransfer}
                 isRunning={isRunning}
                 averageTransfer={transferBreakdown?.monthlyTotal}
-                myShare={me ? memberBreakdownMap.get(me.id)?.monthlyTotal ?? null : null}
+                myShare={me ? memberBreakdownMap.get(me.id)?.transferShare ?? null : null}
                 onMarkPaid={openMarkPaid}
                 baseCurrency={baseCurrency}
                 fmt={fmt}

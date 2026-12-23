@@ -3,8 +3,9 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
 import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
-import { assertBudgetYearAccess, modelForYear, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
+import { assertBudgetYearAccess, modelForYear, resolveEffectiveAmount } from '../lib/ownership'
 import { effectiveCurrentMonth, loadMonthObligations, recalculateTransfer } from '../lib/budgetTransfer'
+import { buildTransferBreakdown } from '../lib/transferBreakdown'
 import { paymentsOpen } from '../lib/yearEnd'
 import { calcIncomeForYearDetailed, getIncomeReferenceDate } from '../lib/incomeCalc'
 import { calcProjectedIncome, isFutureYear } from '../lib/projectedYear'
@@ -171,99 +172,28 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const itemAmount = (item: { id: string; _kind: 'expense' | 'savings' } & Parameters<typeof resolveEffectiveAmount>[0]) =>
       resolveEffectiveAmount(item, budgetModel, obligation(item._kind, item.id))
 
-    const memberIds = members.map((m) => m.userId)
-    const memberCount = memberIds.length
-
     // Compute income share per member for SHARED expense/savings allocation.
     // Falls back to equal split if no income is allocated.
     const incomeResult = forYear
       ? await calcProjectedIncome(budgetYear, forYear)
       : await calcIncomeForYearDetailed(id, getIncomeReferenceDate(budgetYear.year, budgetYear.status))
     const shares = computeIncomeShares(
-      memberIds,
+      members.map((m) => m.userId),
       new Map(incomeResult.members.map((m) => [m.userId, m.monthlyAllocatedGross])),
     )
-    const memberShareMap = new Map([...shares].map(([uid, share]) => [uid, share.toNumber()]))
+    const items = [
+      ...expenses.map((e) => ({ ...e, _kind: 'expense' as const })),
+      ...savings.map((e) => ({ ...e, _kind: 'savings' as const })),
+    ].map((item) => ({ ...item, amount: itemAmount(item) }))
 
-    // Accumulator types
-    type AccountKey = string // accountId or '__untagged__'
-    const accountMap = new Map<AccountKey, { accountId: string | null; accountName: string; accountType: string | null; total: number }>()
-    const memberMap = new Map<string, { userId: string; name: string; byAccount: Map<AccountKey, number> }>()
-
-    for (const m of members) {
-      memberMap.set(m.userId, { userId: m.userId, name: m.user.name, byAccount: new Map() })
-    }
-
-    const addToAccount = (accountKey: AccountKey, accountId: string | null, accountName: string, accountType: string | null, amount: number) => {
-      const existing = accountMap.get(accountKey)
-      if (existing) {
-        existing.total += amount
-      } else {
-        accountMap.set(accountKey, { accountId, accountName, accountType, total: amount })
-      }
-    }
-
-    const addToMember = (userId: string, accountKey: AccountKey, amount: number) => {
-      const member = memberMap.get(userId)
-      if (!member) return
-      member.byAccount.set(accountKey, (member.byAccount.get(accountKey) ?? 0) + amount)
-    }
-
-    const taggedExpenses = expenses.map((e) => ({ ...e, _kind: 'expense' as const }))
-    const taggedSavings = savings.map((s) => ({ ...s, _kind: 'savings' as const }))
-    const allItems = [...taggedExpenses, ...taggedSavings]
-
-    // A transfer that is paid or from a past month keeps its planned amount, while the items below
-    // may have changed since: split that amount in the proportions of the current items.
-    const itemsTotal = allItems.reduce((sum, item) => sum + itemAmount(item), 0)
+    // A transfer that is paid or from a past month keeps its planned amount
     const isSettled = shown !== null && (shown.status !== 'PENDING' || shown.month < effectiveCurrentMonth(shown.year, now))
-    const scale = isSettled && itemsTotal > 0 ? parseFloat(shown.calculatedAmount.toString()) / itemsTotal : 1
 
-    for (const item of allItems) {
-      const me = itemAmount(item) * scale
-      const accountKey = item.account?.id ?? '__untagged__'
-      const accountId = item.account?.id ?? null
-      const accountName = item.account?.name ?? 'Untagged'
-      const accountType = item.account?.type ?? null
-
-      addToAccount(accountKey, accountId, accountName, accountType, me)
-
-      const target = ownershipTarget(item)
-      if (target === 'individual') {
-        addToMember(item.ownedByUserId!, accountKey, me)
-      } else if (target === 'custom') {
-        for (const split of item.customSplits) {
-          addToMember(split.userId, accountKey, me * parseFloat(split.pct.toString()) / 100)
-        }
-      } else {
-        // SHARED: split by income share (consistent with summary memberSplits)
-        for (const uid of memberIds) {
-          const share = memberShareMap.get(uid) ?? (memberCount > 0 ? 1 / memberCount : 0)
-          addToMember(uid, accountKey, me * share)
-        }
-      }
-    }
-
-    const byAccount = Array.from(accountMap.values()).map((a) => ({
-      accountId: a.accountId,
-      accountName: a.accountName,
-      accountType: a.accountType,
-      monthlyAmount: Math.round(a.total * 100) / 100,
-    }))
-
-    const byMember = Array.from(memberMap.values()).map((m) => {
-      const accountEntries = Array.from(m.byAccount.entries()).map(([key, amount]) => {
-        const acct = accountMap.get(key)!
-        return {
-          accountId: acct.accountId,
-          accountName: acct.accountName,
-          monthlyAmount: Math.round(amount * 100) / 100,
-        }
-      })
-      const monthlyTotal = Math.round(accountEntries.reduce((s, a) => s + a.monthlyAmount, 0) * 100) / 100
-      return { userId: m.userId, name: m.name, monthlyTotal, byAccount: accountEntries }
-    })
-
-    return reply.send({ monthlyTotal: Math.round(itemsTotal * scale * 100) / 100, byAccount, byMember })
+    return reply.send(buildTransferBreakdown(
+      items,
+      members.map((m) => ({ userId: m.userId, name: m.user.name })),
+      new Map([...shares].map(([uid, share]) => [uid, share.toNumber()])),
+      isSettled ? parseFloat(shown.calculatedAmount.toString()) : null,
+    ))
   })
 }
