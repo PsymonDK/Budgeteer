@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Budget year picker on the household dashboard (#309)** — the year label at the top left of the household dashboard is now a picker. Choose a past or future year, or a simulation, to see the whole dashboard for it; the dashboard always opens on the active year. While next year has no budget, the picker offers its forecast instead. Years other than the active one show the transfer and each member's share for an average month, and a closed year's transfers can't be marked paid from there.
+
+### Changed
+- **Planned years without income allocations (#309)** — a future year or simulation that has no income allocations of its own, such as a year copied before 0.60.0, now uses the active year's, on the dashboard and in History, like the Forecast page already did. The dashboard says so. Allocate income again once the year is active: from then on it only counts its own allocations.
+
+### Fixed
+- **Currency on the job card (#307)** — a salary in another currency, and the amounts allocated to households from it, are shown with that currency instead of the base currency. Only the label was wrong; budgets already converted the amounts.
+
 ## [0.60.0] - 2026-12-23 — Forecast, calculated bonuses and year-end fixes
 
 ### Added

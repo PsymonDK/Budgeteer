@@ -10,7 +10,8 @@ interface ExpenseListProps {
   expenses: number
   expenseView: 'monthly' | 'actual'
   setExpenseView: (view: 'monthly' | 'actual') => void
-  householdId: string | undefined
+  /** Where expenses are added: the household's expenses page for the shown budget year */
+  expensesPath: string
   fmt: (v: number | string) => string
 }
 
@@ -18,7 +19,7 @@ interface ExpenseListProps {
  * Expense list (monthly equivalent or actual charge). Scrolls inside its tile, with the header and
  * total kept in view, so a long list doesn't stretch the dashboard row it sits in.
  */
-export function ExpenseList({ summary, expenses, expenseView, setExpenseView, householdId, fmt }: ExpenseListProps) {
+export function ExpenseList({ summary, expenses, expenseView, setExpenseView, expensesPath, fmt }: ExpenseListProps) {
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between gap-3 mb-3">
@@ -43,7 +44,7 @@ export function ExpenseList({ summary, expenses, expenseView, setExpenseView, ho
       {summary.expenses.items.length === 0 ? (
         <div className="flex-1 text-gray-500 text-sm py-8 text-center bg-gray-900 border border-gray-800 rounded-xl">
           No expenses yet.{' '}
-          <Link to={`/households/${householdId}/expenses`} className="text-amber-400 hover:text-amber-300">
+          <Link to={expensesPath} className="text-amber-400 hover:text-amber-300">
             Add expenses →
           </Link>
         </div>

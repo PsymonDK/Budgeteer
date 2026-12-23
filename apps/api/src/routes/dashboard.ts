@@ -4,14 +4,14 @@ import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { Decimal } from '@prisma/client/runtime/client'
 import { calcIncomeForYear, calcIncomeForYearDetailed, getIncomeReferenceDate } from '../lib/incomeCalc'
-import { assertHouseholdAccess, partitionByOwnership, resolveEffectiveAmount } from '../lib/ownership'
+import { assertHouseholdAccess, modelForYear, partitionByOwnership, resolveEffectiveAmount } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
 import { incomeSplitPct } from '../lib/calculations'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct, splitByShares } from '../lib/incomeShare'
 import { loadMonthObligations } from '../lib/budgetTransfer'
 import { buildIncomeFlow } from '../lib/incomeFlow'
-import { findOpenPreviousYear, missingBudgetYear } from '../lib/yearEnd'
+import { findOpenPreviousYear, missingBudgetYear, paymentsOpen } from '../lib/yearEnd'
 
 export async function dashboardRoutes(fastify: FastifyInstance) {
   // ── GET /me/summary ──────────────────────────────────────────────────────────
@@ -186,6 +186,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     if (!activeBudgetYear) {
       return reply.send({
         budgetYear: null,
+        allocationsFrom: null,
         ...yearEnd,
         income: { totalMonthly: '0.00', members: [] },
         expenses: { totalMonthly: '0.00', items: [], byCategory: [] },
@@ -273,8 +274,8 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     // ── Budget-model-aware member obligation splits ───────────────────────────
     // Fetch current-month occurrences for PAY_NO_PAY so per-member obligations
     // reflect carried amounts rather than the annual-average monthlyEquivalent.
-    const budgetModel = household.budgetModel
     const now = new Date()
+    const budgetModel = modelForYear(household.budgetModel, activeBudgetYear.status)
     const obligation = budgetModel === 'PAY_NO_PAY'
       ? await loadMonthObligations(activeBudgetYear.id, now.getFullYear(), now.getMonth() + 1)
       : () => undefined
@@ -332,7 +333,14 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     }
 
     return reply.send({
-      budgetYear: { id: activeBudgetYear.id, year: activeBudgetYear.year, status: activeBudgetYear.status },
+      budgetYear: {
+        id: activeBudgetYear.id,
+        year: activeBudgetYear.year,
+        status: activeBudgetYear.status,
+        paymentsOpen: paymentsOpen(activeBudgetYear, now),
+      },
+      // The year whose income allocations are used while a future year or simulation has none
+      allocationsFrom: incomeResult.allocationsFrom,
       ...yearEnd,
       income: { totalMonthly: totalMonthlyIncome.toFixed(2), members: incomeMembers },
       expenses: {

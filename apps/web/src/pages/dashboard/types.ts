@@ -55,7 +55,10 @@ export interface Warnings {
 }
 
 export interface DashboardSummary {
-  budgetYear: BudgetYearRef | null
+  /** paymentsOpen: whether the year's transfers can still be marked paid */
+  budgetYear: (BudgetYearRef & { paymentsOpen: boolean }) | null
+  /** The year whose income allocations are used while a future year or simulation has none */
+  allocationsFrom: { id: string; year: number } | null
   /** Last year's budget while it has payments left to mark (January to March) */
   previousYearOpen: { id: string; year: number } | null
   /** The year whose budget should exist by now but doesn't (next year, in December) */

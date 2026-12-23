@@ -6,7 +6,7 @@ interface AllocationsEditorProps {
   job: Job
   households: Household[]
   allocations: AllocationEditor
-  fmt: (v: number | string) => string
+  fmt: (v: number | string, suffix?: string) => string
 }
 
 /** Per-household allocation % inputs for one job, with save/discard for pending edits. */
@@ -32,7 +32,7 @@ export function AllocationsEditor({ job, households, allocations, fmt }: Allocat
                   className="w-20 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-sm focus:outline-none focus:ring-1 focus:ring-amber-400 tabular-nums" />
                 <span className="text-gray-500 text-sm">%</span>
                 {pct > 0 && salary && (
-                  <span className="text-gray-400 text-xs tabular-nums">= {fmt(net)} / mo net</span>
+                  <span className="text-gray-400 text-xs tabular-nums">= {fmt(net, salary.currencyCode ?? undefined)} / mo net</span>
                 )}
               </div>
             </div>

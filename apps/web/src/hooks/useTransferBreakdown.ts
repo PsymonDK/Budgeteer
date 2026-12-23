@@ -17,6 +17,8 @@ export interface MemberBreakdown {
 }
 
 export interface TransferBreakdown {
+  /** The whole monthly transfer */
+  monthlyTotal: number
   byAccount: AccountBreakdown[]
   byMember: MemberBreakdown[]
 }

@@ -26,6 +26,9 @@ interface MonthHeroProps {
   transferDueDay: number
   /** This month's transfer, shown when the transfer is automatic */
   currentTransfer: BudgetTransfer | null
+  /** Whether this is the running budget; for other years the average monthly transfer is shown instead of the one that's due */
+  isRunning: boolean
+  averageTransfer: number | undefined
   /** The signed-in member's monthly share of the transfer, when the household splits it */
   myShare: number | null
   onMarkPaid: (t: BudgetTransfer) => void
@@ -59,7 +62,7 @@ function Figure({ value, currency, className }: { value: number; currency: strin
  */
 export function MonthHero({
   year, income, expenses, savings, surplus, incomeSplit, incomeFlow, nextPending, transferPaymentMethod, transferDueDay, currentTransfer,
-  myShare, onMarkPaid, baseCurrency, fmt,
+  isRunning, averageTransfer, myShare, onMarkPaid, baseCurrency, fmt,
 }: MonthHeroProps) {
   const short = surplus < 0
 
@@ -135,7 +138,16 @@ export function MonthHero({
 
           {/* The transfer that's due */}
           <div className="grid content-start gap-2.5 border-t border-gray-800 pt-5 @3xl:border-l @3xl:border-t-0 @3xl:pl-8 @3xl:pt-0">
-            {transferPaymentMethod === 'AUTOMATIC' && currentTransfer ? (
+            {!isRunning ? (
+              <>
+                <h2 className="font-mono text-xs font-medium uppercase tracking-widest text-gray-400">Transfer in an average month</h2>
+                {averageTransfer != null && <Figure value={averageTransfer} currency={baseCurrency} className="text-4xl text-gray-100" />}
+                <p className="text-sm text-gray-400">
+                  Into the budget account
+                  {myShare != null && <>; your share is <b className="font-semibold text-gray-100">{fmt(myShare)}</b></>}.
+                </p>
+              </>
+            ) : transferPaymentMethod === 'AUTOMATIC' && currentTransfer ? (
               <>
                 <h2 className="font-mono text-xs font-medium uppercase tracking-widest text-gray-400">
                   Transfer · {MONTH_SHORT[currentTransfer.month - 1]} {currentTransfer.year}

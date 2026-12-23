@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
 import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
-import { assertBudgetYearAccess, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
+import { assertBudgetYearAccess, modelForYear, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
 import { effectiveCurrentMonth, loadMonthObligations, recalculateTransfer } from '../lib/budgetTransfer'
 import { paymentsOpen } from '../lib/yearEnd'
 import { calcIncomeForYear, getIncomeReferenceDate } from '../lib/incomeCalc'
@@ -107,8 +107,8 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const budgetYear = await assertBudgetYearAccess(id, userId, role === 'SYSTEM_ADMIN')
     if (!budgetYear) return reply.status(403).send({ error: 'Forbidden' })
 
-    const budgetModel = budgetYear.household.budgetModel
     const now = new Date()
+    const budgetModel = modelForYear(budgetYear.household.budgetModel, budgetYear.status)
     const currentMonth = now.getMonth() + 1
     const currentYear = now.getFullYear()
 
@@ -117,7 +117,8 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const thisMonths = budgetYear.household.transferPaymentMethod === 'AUTOMATIC'
       ? await prisma.budgetTransfer.findFirst({ where: { budgetYearId: id, year: currentYear, month: currentMonth } })
       : null
-    const shown = thisMonths ?? await prisma.budgetTransfer.findFirst({
+    // Only the active budget has a transfer to follow up; other years show an average month.
+    const shown = budgetYear.status !== 'ACTIVE' ? null : thisMonths ?? await prisma.budgetTransfer.findFirst({
       where: { budgetYearId: id, status: 'PENDING' },
       orderBy: [{ year: 'asc' }, { month: 'asc' }],
     })
@@ -252,6 +253,6 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
       return { userId: m.userId, name: m.name, monthlyTotal, byAccount: accountEntries }
     })
 
-    return reply.send({ byAccount, byMember })
+    return reply.send({ monthlyTotal: Math.round(itemsTotal * scale * 100) / 100, byAccount, byMember })
   })
 }
