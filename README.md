@@ -17,7 +17,7 @@
 - **Year-over-year comparison** — side-by-side view of any two budget years or simulations
 - **Multi-currency** — exchange rates synced daily from Danmarks Nationalbank; historical expenses lock their rate
 - **Personal income management** — track jobs, salary history, monthly overrides, bonuses, and payslip import (CSV template or AI-assisted)
-- **AI agents** — let an agent such as Claude Code read your budget over MCP with a read-only access token
+- **AI agents** — let an agent such as Claude Code read your budget over MCP and, if you allow it, enter payslips, expenses and savings you confirm in the chat
 - **Admin panel** — manage users, households, currencies, and categories
 
 ---
@@ -132,17 +132,21 @@ See [deploy/README.md](deploy/README.md) for backup/restore instructions.
 
 ### AI agents and scripts
 
-An AI agent can read your budget through the Model Context Protocol (MCP). Under **Profile → Access**, create a token; the app then shows the command for Claude Code and the address for other agents:
+An AI agent can read your budget, and make changes if you allow it, through the Model Context Protocol (MCP). Under **Profile → Access**, create a token; the app then shows the command for Claude Code and the address for other agents:
 
 ```bash
 claude mcp add --scope user --transport http budgeteer http://192.168.1.10:7272/api/mcp --header "Authorization: Bearer bgt_..."
 ```
 
-- Tokens are read-only and act as the user who made them, in that user's households only. They never have administrator rights.
+- Tokens act as the user who made them, in that user's households only. They never have administrator rights.
+- A token is read-only unless you choose **Read and make changes** when creating it. The agent can then add, change and remove expenses, savings and your own payslips, salaries and bonuses. It is told to show you each change with old and new values, and to save only after you say yes in the chat. Budgeteer can't see the chat, so check the figures before you answer, and keep your agent's own approval prompt on for the `save_changes` tool.
+- **Profile → Access** lists what agents changed and can undo each change.
 - The agent has to reach your server. On your own devices that works over the home network, Tailscale or a VPN. Cloud chats connect from their provider's servers and would need a public HTTPS address; opening Budgeteer to the internet for that isn't recommended.
 - What an agent reads is sent to its AI provider, unless the model runs on your own hardware.
 - On plain HTTP the token travels unencrypted, so use HTTPS, Tailscale or a VPN outside your home network.
 - Changing your password revokes all your tokens.
+
+Example: "Here is my December payslip, please enter it" followed by the text or the file. The agent answers with the values it would save and anything that looks odd.
 
 Scripts can use the same token on the API's `GET` routes, for example `curl -H "Authorization: Bearer bgt_..." http://192.168.1.10:7272/api/me/summary`. The routes are listed in [docs/architecture.md](docs/architecture.md#api-structure).
 

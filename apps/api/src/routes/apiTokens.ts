@@ -10,6 +10,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const CreateApiTokenSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  scope: z.enum(['READ', 'WRITE']).default('READ'),
   // Null: works until it's revoked
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
   currentPassword: z.string().min(1),
@@ -39,7 +40,7 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
     if (!result.success) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
-    const { name, expiresInDays, currentPassword } = result.data
+    const { name, scope, expiresInDays, currentPassword } = result.data
     const userId = request.user.sub
 
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } })
@@ -52,7 +53,7 @@ export async function apiTokenRoutes(fastify: FastifyInstance) {
 
     const { token, tokenHash, hint } = newApiToken()
     const created = await prisma.apiToken.create({
-      data: { userId, name, tokenHash, hint, expiresAt: expiresInDays === null ? null : new Date(Date.now() + expiresInDays * DAY_MS) },
+      data: { userId, name, scope, tokenHash, hint, expiresAt: expiresInDays === null ? null : new Date(Date.now() + expiresInDays * DAY_MS) },
       select: tokenSelect,
     })
     return reply.status(201).send({ ...created, isExpired: false, token })

@@ -1,7 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
 import { prisma } from '../lib/prisma'
 import { issuedBeforeRevocation } from '../lib/sessions'
-import { apiTokenDenial, findApiToken, isApiToken, type ApiTokenIdentity } from '../lib/apiTokens'
+import { APPLY_HEADER, apiTokenDenial, findApiToken, isApiToken, type ApiTokenIdentity } from '../lib/apiTokens'
 
 // Augment @fastify/jwt so request.user is typed throughout the API
 declare module '@fastify/jwt' {
@@ -82,7 +82,12 @@ export async function authenticate(
   const token = bearerToken(request)
   if (token && isApiToken(token)) {
     if (!(await acceptApiToken(request, reply, token))) return
-    const denial = apiTokenDenial(request.method, request.routeOptions.url)
+    const denial = apiTokenDenial({
+      method: request.method,
+      routeUrl: request.routeOptions.url,
+      scope: request.apiToken!.scope,
+      applyKey: request.headers[APPLY_HEADER],
+    })
     if (denial) return reply.status(403).send(denial)
     return
   }

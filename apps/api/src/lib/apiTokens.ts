@@ -44,15 +44,48 @@ const SESSION_ONLY_ROUTES = new Set([
   '/households/:id/notification-settings',
 ])
 
-/** Why a (read-only) token can't make this request, or null when it can. */
-export function apiTokenDenial(method: string, routeUrl: string | undefined): { error: string; code: string } | null {
-  if (method !== 'GET' && method !== 'HEAD') {
-    return { error: 'This access token is read-only', code: 'API_TOKEN_READ_ONLY' }
-  }
-  if (!routeUrl || SESSION_ONLY_ROUTES.has(routeUrl)) {
-    return { error: 'Access tokens cannot be used here', code: 'API_TOKEN_NOT_ALLOWED' }
-  }
-  return null
+// What a WRITE token may call: a change is prepared, shown to the user, then saved or undone
+const CHANGE_ROUTES = new Set([
+  'POST /users/me/agent-changes',
+  'POST /users/me/agent-changes/:changeId/save',
+  'POST /users/me/agent-changes/:changeId/undo',
+])
+
+// Where a prepared change is saved. Closed to the token itself, so nothing skips preparing.
+const APPLY_ROUTES = new Set([
+  'POST /budget-years/:id/expenses',
+  'PUT /budget-years/:id/expenses/:expenseId',
+  'DELETE /budget-years/:id/expenses/:expenseId',
+  'POST /budget-years/:id/savings',
+  'PUT /budget-years/:id/savings/:entryId',
+  'DELETE /budget-years/:id/savings/:entryId',
+  'POST /jobs/:id/overrides',
+  'DELETE /jobs/:id/overrides/:overrideId',
+  'POST /jobs/:id/salary',
+  'PUT /jobs/:id/salary/:salaryId',
+  'DELETE /jobs/:id/salary/:salaryId',
+  'POST /jobs/:id/bonuses',
+  'PUT /jobs/:id/bonuses/:bonusId',
+  'DELETE /jobs/:id/bonuses/:bonusId',
+])
+
+/** Sent only by routes/agentChanges.ts, on the request it makes in-process to save a change. */
+export const APPLY_HEADER = 'x-budgeteer-apply'
+/** Its value: new for every run of the API and never sent out, so no caller can know it. */
+export const APPLY_KEY = crypto.randomBytes(32).toString('base64url')
+
+/** Why a token can't make this request, or null when it can. */
+export function apiTokenDenial(
+  { method, routeUrl, scope, applyKey }: { method: string; routeUrl: string | undefined; scope: ApiTokenScope; applyKey?: unknown },
+): { error: string; code: string } | null {
+  const notAllowed = { error: 'Access tokens cannot be used here', code: 'API_TOKEN_NOT_ALLOWED' }
+  if (method === 'GET' || method === 'HEAD') return !routeUrl || SESSION_ONLY_ROUTES.has(routeUrl) ? notAllowed : null
+  if (scope !== 'WRITE') return { error: 'This access token is read-only', code: 'API_TOKEN_READ_ONLY' }
+
+  const route = `${method} ${routeUrl}`
+  if (CHANGE_ROUTES.has(route)) return null
+  if (!APPLY_ROUTES.has(route)) return notAllowed
+  return applyKey === APPLY_KEY ? null : { error: 'Prepare this change with POST /users/me/agent-changes first', code: 'API_TOKEN_PREPARE_FIRST' }
 }
 
 /** The token's identity, or null when it's unknown, expired or revoked, or its user can't sign in. */

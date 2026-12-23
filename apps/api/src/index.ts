@@ -36,6 +36,7 @@ import { reminderActionRoutes } from './routes/reminderActions'
 import { purgeActionTokens } from './lib/reminderActions'
 import { purgeNotificationDeliveries, runReminderDigests } from './lib/reminderDigests'
 import { apiTokenRoutes } from './routes/apiTokens'
+import { agentChangeRoutes, purgePreparedChanges } from './routes/agentChanges'
 import { mcpRoutes } from './routes/mcp'
 import { trashRoutes } from './routes/trash'
 import { syncRates, BASE_CURRENCY } from './lib/currency'
@@ -152,6 +153,7 @@ app.register(payslipRoutes)
 app.register(receiptRoutes)
 app.register(receiptTrainingRoutes)
 app.register(apiTokenRoutes)
+app.register(agentChangeRoutes)
 app.register(mcpRoutes, { version: VERSION })
 
 // Health check
@@ -222,6 +224,13 @@ const start = async () => {
       purgeActionTokens()
         .then((n) => { if (n > 0) app.log.info(`Purged ${n} expired Mark-as-paid links`) })
         .catch((err) => app.log.error({ err }, 'Mark-as-paid link purge failed'))
+    })
+
+    // Changes an agent prepared but nobody saved
+    cron.schedule('25 * * * *', () => {
+      purgePreparedChanges()
+        .then((n) => { if (n > 0) app.log.info(`Purged ${n} unsaved agent change(s)`) })
+        .catch((err) => app.log.error({ err }, 'Agent change purge failed'))
     })
 
     // Monthly budget transfer snapshot on the 1st of each month at 00:00
