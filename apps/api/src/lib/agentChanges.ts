@@ -55,7 +55,7 @@ const lines = z.array(z.object({
 
 const LINES_NOTE = 'employee_pension: the employee\'s own share only; atp; gross_deduction: other deductions before tax (salary sacrifice, health insurance before tax); am_bidrag; a_skat; net_deduction: after tax (canteen, staff club, health insurance after tax); benefit_in_kind: the taxed value of a benefit such as a free phone, which is not taken from the pay. Leave out the employer\'s pension, holiday pay sections and year-to-date columns.'
 
-const jobId = recordId.optional().describe("One of the user's own jobs, from get_my_income. Not needed with one job.")
+const jobId = recordId.optional().describe("One of the user's own jobs, from get_my_income. Not needed with one job. For a job that is prepared but not saved yet: the id prepare_job returned.")
 
 const reimbursements = amount.optional().describe('Mileage, travel or other expenses paid back to the user in the same payment, added together. They are not income, so the saved net leaves them out.')
 
@@ -94,13 +94,33 @@ const BonusInput = z.object({
   currencyCode: currencyCode.optional(),
 })
 
+const JobInput = z.object({
+  id: recordId.optional().describe('The job to change. Leave out to add a new one. When changing, pass only the fields that change.'),
+  name: z.string().trim().min(1).max(200).optional().describe('Job title or another name the user knows it by'),
+  employer: z.string().trim().min(1).max(200).nullable().optional(),
+  country: z.string().trim().min(2).max(10).toUpperCase().optional().describe('Country the pay is taxed in, as a two-letter code. Default for a new job: DK'),
+  startDate: z.iso.date().optional().describe('First day of the job. Ask the user when the payslip does not say it: income counts from this month on.'),
+  endDate: z.iso.date().nullable().optional().describe('Last day, when the job has ended or will. The whole month still counts.'),
+})
+
+const IncomeShareInput = z.object({
+  jobId,
+  householdId: recordId.optional().describe('From list_households. Not needed with one household.'),
+  pct: z.number().min(0).max(100).describe("Percentage of the job's income that counts in the household's budget. Ask the user."),
+})
+
+const PaymentInput = z.object({
+  paymentId: recordId.describe('From get_month_overview'),
+  status: z.enum(['PAID', 'PENDING']).describe('PENDING takes a payment that was marked by mistake back to unpaid'),
+})
+
 const RemovalInput = z.object({
   record: z.enum(['EXPENSE', 'SAVINGS', 'PAYSLIP', 'SALARY', 'BONUS']).describe('PAYSLIP is one month\'s pay (an "override" in get_my_income)'),
   id: recordId,
 })
 
 /** What each prepare tool takes. */
-export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, BONUS: BonusInput, REMOVAL: RemovalInput }
+export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, BONUS: BonusInput, JOB: JobInput, INCOME_SHARE: IncomeShareInput, PAYMENT: PaymentInput, REMOVAL: RemovalInput }
 
 export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   ExpenseInput.extend({ kind: z.literal('EXPENSE') }),
@@ -108,6 +128,9 @@ export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   PayslipInput.extend({ kind: z.literal('PAYSLIP') }),
   SalaryInput.extend({ kind: z.literal('SALARY') }),
   BonusInput.extend({ kind: z.literal('BONUS') }),
+  JobInput.extend({ kind: z.literal('JOB') }),
+  IncomeShareInput.extend({ kind: z.literal('INCOME_SHARE') }),
+  PaymentInput.extend({ kind: z.literal('PAYMENT') }),
   RemovalInput.extend({ kind: z.literal('REMOVAL') }),
 ])
 
@@ -144,10 +167,13 @@ export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {
   PAYSLIP: ['year', 'month', 'note', ...PAY_FIELDS],
   SALARY: ['effectiveFrom', 'currencyCode', 'rateUsed', ...PAY_FIELDS],
   BONUS: ['label', 'grossAmount', 'netAmount', 'paymentDate', 'includeInBudget', 'budgetMode', 'currencyCode', 'rateUsed', 'deductionsSource', 'includePension'],
+  JOB: ['name', 'employer', 'country', 'startDate', 'endDate'],
+  INCOME_SHARE: ['householdId', 'budgetYearId', 'allocationPct'],
+  PAYMENT: ['type', 'entryLabel', 'month', 'dueAmount', 'status', 'dismissReason', 'actualAmount', 'paidAt'],
 }
 
 // Changed by the daily currency update, so a difference isn't someone's edit
-const SYSTEM_FIELDS = new Set(['monthlyEquivalent', 'forwardMonthlyEquivalent', 'rateUsed', 'rateDate', 'originalAmount', 'pensionEmployerMonthly'])
+const SYSTEM_FIELDS = new Set(['monthlyEquivalent', 'forwardMonthlyEquivalent', 'rateUsed', 'rateDate', 'originalAmount', 'pensionEmployerMonthly', 'entryLabel', 'dueAmount'])
 // Follow the tax card when the net is calculated from it
 const TAX_CARD_FIELDS = new Set(['netAmount', 'payslipLines'])
 
@@ -240,6 +266,8 @@ const PAY_ROWS: Field[] = [
   { label: 'Deductions', show: deductions },
 ]
 
+const PAYMENT_STATUS: Record<string, string> = { PENDING: 'Not paid', PAID: 'Paid', DISMISSED: 'Taken off the list', SKIPPED: 'Moved to the next month' }
+
 const SHOWN: Record<AgentChangeKind, Field[]> = {
   EXPENSE: ENTRY_ROWS,
   SAVINGS: ENTRY_ROWS,
@@ -251,6 +279,21 @@ const SHOWN: Record<AgentChangeKind, Field[]> = {
     { label: 'Gross', amountIn: 'own', show: money('grossAmount') },
     { label: 'Net', amountIn: 'own', show: money('netAmount') },
     { label: 'In the budget', show: (s) => (!s.includeInBudget ? 'No' : s.budgetMode === 'SPREAD_ANNUALLY' ? 'Spread over twelve months' : 'In the month it is paid') },
+  ],
+  JOB: [
+    { label: 'Name', show: text('name') },
+    { label: 'Employer', show: text('employer') },
+    { label: 'Country', show: text('country') },
+    { label: 'First day', show: day('startDate') },
+    { label: 'Last day', show: day('endDate') },
+  ],
+  INCOME_SHARE: [
+    { label: 'Household', show: named('householdId') },
+    { label: 'Share of the income', show: (s) => `${Number(s.allocationPct)}%` },
+  ],
+  PAYMENT: [
+    { label: 'Status', show: (s) => PAYMENT_STATUS[String(s.status)] },
+    { label: 'Paid amount', amountIn: 'base', show: money('actualAmount') },
   ],
 }
 
@@ -275,7 +318,38 @@ export function changeRows(kind: AgentChangeKind, before: Snapshot | null, after
 export function changeTitle(kind: AgentChangeKind, s: Snapshot): string {
   if (kind === 'PAYSLIP') return `Payslip ${MONTHS[Number(s.month) - 1]} ${s.year}`
   if (kind === 'SALARY') return `Salary from ${day('effectiveFrom')(s)}`
+  if (kind === 'JOB') return String(s.name)
+  if (kind === 'INCOME_SHARE') return 'Share of income'
+  if (kind === 'PAYMENT') return `${s.entryLabel}, ${MONTHS[Number(s.month) - 1]}`
   return String(s.label)
+}
+
+// ── Several changes as one list ───────────────────────────────────────────────
+
+interface ListedChange { kind: AgentChangeKind; action: string; title: string; parentId: string; recordId: string | null; after: Snapshot | null }
+
+/** What tells a record apart, so that two changes to the same one are noticed. */
+function target({ kind, title, parentId, recordId, after }: ListedChange): string {
+  // A new record has no id yet: the same month's payslip, or the same name in one budget, is the same record
+  return recordId ?? `${kind} ${parentId} ${after?.householdId ?? title.toLowerCase()}`
+}
+
+/** Changes in one list that get in each other's way, by their number in the list. */
+export function listConflicts(changes: ListedChange[]): string[] {
+  const seen = new Map<string, number>()
+  const conflicts: string[] = []
+  changes.forEach((change, i) => {
+    const first = seen.get(target(change))
+    if (first === undefined) seen.set(target(change), i + 1)
+    else conflicts.push(`Changes ${first} and ${i + 1} are about the same thing (${change.title}). Prepare one change with all of it, or leave one out.`)
+  })
+  return conflicts
+}
+
+/** How a list moves a budget year's monthly average, from the entries' stored averages. */
+export function monthlyDifference(changes: { before: Snapshot | null; after: Snapshot | null }[]): number {
+  const average = (s: Snapshot | null) => Number(s?.monthlyEquivalent ?? 0)
+  return round2(changes.reduce((sum, c) => sum + average(c.after) - average(c.before), 0))
 }
 
 // ── Checks for misread amounts ────────────────────────────────────────────────

@@ -100,4 +100,39 @@ describe('MCP tools that make changes', () => {
     const r = await call('save_changes', { changeIds: ['x1', 'x2'] }, { '/users/me/agent-changes/x2/save': { id: 'x2', title: 'Internet' } }, true)
     expect(JSON.parse(r.text)).toEqual([{ saved: false, id: 'x1', error: 'Forbidden' }, { saved: true, id: 'x2', title: 'Internet' }])
   })
+
+  it("saves a new job before its income, whatever the order", async () => {
+    const saved: string[] = []
+    const api: ApiCall = async (_method, path) => {
+      const id = path.split('/')[4]
+      if (id === 'payslip' && !saved.includes('job')) return { status: 409, body: { error: 'Save the new job first', code: 'JOB_NOT_SAVED' } }
+      saved.push(id)
+      return { status: 200, body: { id } }
+    }
+    const result = await send('tools/call', { name: 'save_changes', arguments: { changeIds: ['payslip', 'job'] } }, api, true)
+    expect(JSON.parse(result.content[0].text)).toEqual([{ saved: true, id: 'job' }, { saved: true, id: 'payslip' }])
+  })
+})
+
+describe('get_month_overview', () => {
+  it('tells whether the payslip is entered and which payments can be marked', async () => {
+    const r = await call('get_month_overview', { year: 2026, month: 5 }, {
+      '/households': [home],
+      '/households/h1/budget-years': [{ id: 's26', year: 2026, status: 'SIMULATION' }, ...years],
+      '/users/me/jobs': [{ id: 'j1', name: 'Nurse', employer: 'Clinic' }],
+      '/users/me/income/history?from=2026-05&to=2026-05': { buckets: [{ perJob: [{ jobId: 'j1', gross: 100, net: 60 }] }] },
+      '/jobs/j1/overrides?year=2026': [{ id: 'o4', month: 4 }],
+      '/jobs/j1/bonuses': [{ label: 'May', paymentDate: '2026-05-31T00:00:00.000Z' }, { label: 'June', paymentDate: '2026-06-01T00:00:00.000Z' }],
+      '/budget-years/y26/payments?month=5': { items: [{ kind: 'expense', entryId: 'e1', label: 'Rent' }, { kind: 'savings', entryId: 'e1', label: 'Buffer' }], totals: { due: '10.00' } },
+      '/budget-years/y26/occurrences?month=5': { items: [{ id: 'p1', kind: 'expense', entryId: 'e1' }], overdue: [{ id: 'p0', kind: 'expense', label: 'Rent', month: 4, dueAmount: '5.00' }] },
+    })
+    expect(JSON.parse(r.text)).toMatchObject({
+      period: '2026-05',
+      budgetYearId: 'y26',
+      income: [{ jobId: 'j1', name: 'Nurse', net: 60, hasPayslip: false, monthsWithPayslip: [4], bonuses: [{ label: 'May' }] }],
+      payments: [{ label: 'Rent', paymentId: 'p1' }, { label: 'Buffer' }],
+      unpaidFromEarlierMonths: [{ paymentId: 'p0', label: 'Rent', month: 4, amount: '5.00' }],
+    })
+    expect(JSON.parse(r.text).payments[1].paymentId).toBeUndefined()
+  })
 })

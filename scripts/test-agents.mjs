@@ -27,11 +27,11 @@ const MARK = 'Automatic agent test'
 
 const READ_TOOLS = [
   'list_households', 'get_dashboard', 'list_expenses', 'list_savings', 'get_my_income',
-  'get_monthly_obligations', 'list_payments', 'get_forecast', 'compare_budget_years',
+  'get_monthly_obligations', 'list_payments', 'get_forecast', 'compare_budget_years', 'get_month_overview',
 ]
 const CHANGE_TOOLS = [
   'list_categories_and_accounts', 'prepare_expense', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
-  'prepare_bonus', 'prepare_removal', 'save_changes', 'list_recent_changes', 'undo_change',
+  'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_removal', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
 ]
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
@@ -421,6 +421,74 @@ async function runTests(t, session) {
     assert.match(warningsOf(await agent.call('prepare_bonus', inBudget)), /already a bonus/)
   })
 
+  await t.test('a month: finds what is missing, and saves it as one list', async () => {
+    const overview = async () => {
+      const month = await agent.call('get_month_overview', { year: YEAR, month: MONTH })
+      return { ...month, job: month.income.find((job) => job.jobId === jobId) }
+    }
+    const { payslipId } = (await overview()).job
+    await save(await agent.call('prepare_removal', { record: 'PAYSLIP', id: payslipId }))
+    const missing = await overview()
+    assert.equal(missing.job.hasPayslip, false)
+    assertAmount(missing.job.net, 5500)
+    assert.ok(missing.payments.length > 0)
+
+    const start = await totals()
+    const prepared = [
+      await agent.call('prepare_payslip', { jobId, ...payslip() }),
+      await agent.call('prepare_expense', { ...newExpense, label: 'Made-up water bill', amount: 900, frequency: 'QUARTERLY' }),
+      await agent.call('prepare_expense', { ...newExpense, label: 'Made-up phone bill', amount: 120, frequency: 'MONTHLY' }),
+    ]
+    const changeIds = prepared.map((change) => change.id)
+    const list = await agent.call('review_changes', { changeIds })
+    assert.deepEqual(list.changes.map((change) => [change.number, change.id]), changeIds.map((id, i) => [i + 1, id]))
+    assert.deepEqual(list.conflicts, [])
+    assertAmount(list.budgets[0].expensesPerMonth.from, start.expenses)
+    assertAmount(list.budgets[0].expensesPerMonth.to, Number(start.expenses) + 420)
+    assert.deepEqual(await totals(), start, 'reviewing changed the budget')
+
+    const saved = await agent.call('save_changes', { changeIds })
+    assert.ok(saved.every((change) => change.saved), JSON.stringify(saved))
+    assertAmount((await totals()).expenses, list.budgets[0].expensesPerMonth.to)
+    assert.equal((await overview()).job.hasPayslip, true)
+    assertAmount((await pay()).net, 5633)
+    assert.match(await agent.refused('review_changes', { changeIds }), /already saved/)
+    for (const { id } of saved) await agent.call('undo_change', { changeId: id })
+    assert.deepEqual(await totals(), start)
+  })
+
+  await t.test('warns when a list has two changes for the same thing', async () => {
+    const changes = [await agent.call('prepare_payslip', { jobId, ...payslip() }), await agent.call('prepare_payslip', { jobId, ...payslip() })]
+    const list = await agent.call('review_changes', { changeIds: changes.map((change) => change.id) })
+    assert.match(list.conflicts.join(), /Changes 1 and 2/)
+  })
+
+  await t.test('a new job with its salary and payslip in one list, and undoes it', async () => {
+    const job = await agent.call('prepare_job', { name: MARK, employer: 'Made up too', startDate: `${PERIOD}-01` })
+    assert.match(warningsOf(job), /already a job/)
+    const salary = await agent.call('prepare_salary', { jobId: job.id, effectiveFrom: `${PERIOD}-01`, grossAmount: 8000, netAmount: 5600, currencyCode: 'DKK' })
+    const slip = await agent.call('prepare_payslip', { jobId: job.id, ...payslip() })
+    const [early] = await agent.call('save_changes', { changeIds: [slip.id] })
+    assert.match(early.error, /Save the new job/)
+    const jobIds = async () => (await app(session, 'GET', `/users/${me.id}/jobs`)).map((j) => j.id)
+    const start = await jobIds()
+
+    const list = await agent.call('review_changes', { changeIds: [slip.id, salary.id, job.id] })
+    assert.equal(list.changes[0].kind, 'JOB')
+    assert.match(warningsOf(list.changes[0]), /counts in no household yet/)
+    const saved = await agent.call('save_changes', { changeIds: [slip.id, salary.id, job.id] })
+    assert.ok(saved.length === 3 && saved.every((change) => change.saved), JSON.stringify(saved))
+    const [added] = (await jobIds()).filter((id) => !start.includes(id))
+    const { income } = await agent.call('get_month_overview', { year: YEAR, month: MONTH })
+    assertAmount(income.find((j) => j.jobId === added).net, 5633)
+
+    await roundTrip('prepare_job', { id: added, endDate: `${YEAR}-12-31` }, async () => (await app(session, 'GET', `/users/${me.id}/jobs`)).map((j) => j.endDate), (after) =>
+      assert.ok(after.some((date) => date?.startsWith(`${YEAR}-12-31`))))
+    assert.match(await agent.refused('undo_change', { changeId: job.id }), /Undo those changes first/)
+    for (const { id } of [slip, salary, job]) await agent.call('undo_change', { changeId: id })
+    assert.deepEqual(await jobIds(), start)
+  })
+
   await t.test('calculates the net from the tax card', async () => {
     await app(session, 'POST', `/jobs/${jobId}/taxcard`, { effectiveFrom: `${YEAR}-01-01`, traekprocent: 38, personfradragMonthly: 4000 })
     const prepared = await agent.call('prepare_salary', { jobId, effectiveFrom: `${YEAR + 1}-01-01`, grossAmount: 10000, currencyCode: 'DKK' })
@@ -494,14 +562,34 @@ async function runTests(t, session) {
       const { monthlyTotal } = await agent.call('get_monthly_obligations')
       return { income: income.totalMonthly, expenses: expenses.totalMonthly, surplus, monthlyTotal }
     }
-    await app(session, 'PUT', `/income/${jobId}/allocations/${household.id}`, { allocationPct: 50 })
-    // The month has a payslip of 5733 from the test above
-    await roundTrip('prepare_payslip', { jobId, ...payslip() }, dashboard, (after, start) => assertAmount(after.income, Number(start.income) - 50))
+    const share = await agent.call('prepare_income_share', { jobId, pct: 50 })
+    assert.equal(shown(share, 'Share of the income'), '50%')
+    let half = 0
+    await roundTrip('prepare_income_share', { jobId, pct: 50 }, dashboard, (after, start) => {
+      half = Number(after.income) - Number(start.income)
+      assert.ok(half >= 5500 / 2, `half of the job's income is ${half}`)
+    })
+    await save(share)
+    await roundTrip('prepare_income_share', { jobId, pct: 100 }, dashboard, (after, start) => assertAmount(after.income, Number(start.income) + half))
+    // The month has no payslip, so it pays the usual 5500
+    await roundTrip('prepare_payslip', { jobId, ...payslip() }, dashboard, (after, start) => assertAmount(after.income, Number(start.income) + (5633 - 5500) / 2))
     const { budgetYearId: _simulation, ...anywhere } = newExpense
     await roundTrip('prepare_expense', { ...anywhere, amount: 80, frequency: 'MONTHLY' }, dashboard, (after, start) => {
       assertAmount(after.expenses, Number(start.expenses) + 80)
       assertAmount(after.monthlyTotal, start.monthlyTotal + 80)
     })
+  })
+
+  await t.test('marks a bill as paid, and undoes it', onlyDisposable, async () => {
+    const { budgetYearId: _simulation, ...anywhere } = newExpense
+    await save(await agent.call('prepare_expense', { ...anywhere, label: 'Made-up manual bill', amount: 250, frequency: 'MONTHLY', paymentMethod: 'MANUAL' }))
+    const payment = async () => (await agent.call('get_month_overview')).payments.find((p) => p.label === 'Made-up manual bill')
+    const { paymentId } = await payment()
+    assert.ok(paymentId, 'the payment has no id')
+    const status = async () => (await payment()).status
+    const prepared = await roundTrip('prepare_payment', { paymentId, status: 'PAID' }, status, (after) => assert.equal(after, 'PAID'))
+    assert.equal(shown(prepared, 'Status', 'from'), 'Not paid')
+    assert.match(await agent.refused('prepare_payment', { paymentId, status: 'PENDING' }), /Nothing would change/)
   })
 
   await t.test("can't reach another household or user", onlyDisposable, async () => {
@@ -518,7 +606,12 @@ async function runTests(t, session) {
     await agent.refused('prepare_expense', { ...newExpense, budgetYearId: year.id })
     await agent.refused('prepare_removal', { record: 'EXPENSE', id: expense.id })
     assert.match(await agent.refused('prepare_payslip', { jobId: job.id, ...payslip() }), /Job not found/)
+    assert.match(await agent.refused('prepare_job', { id: job.id, name: 'Mine now' }), /Job not found/)
+    await agent.refused('prepare_income_share', { jobId, householdId: theirs.id, pct: 10 })
+    const [theirPayment] = (await app(other, 'GET', `/budget-years/${year.id}/occurrences`)).items
+    if (theirPayment) assert.match(await agent.refused('prepare_payment', { paymentId: theirPayment.id, status: 'PAID' }), /Payment not found/)
     const mine = await agent.call('prepare_expense', newExpense)
     assert.equal((await refusal(other, 'POST', `/users/me/agent-changes/${mine.id}/undo`)).status, 404)
+    assert.equal((await send('GET', `/users/me/agent-changes/prepared?ids=${mine.id}`, other)).status, 404)
   })
 }

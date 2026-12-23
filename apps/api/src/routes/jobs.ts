@@ -148,14 +148,14 @@ const AllocationSchema = z.object({
  * ACTIVE year, else its earliest FUTURE year. Returns null when the household
  * has neither — allocating income never creates a budget year.
  */
-async function findDefaultBudgetYear(householdId: string) {
+export async function findDefaultBudgetYear(householdId: string) {
   const years = await prisma.budgetYear.findMany({
     where: { householdId, status: { in: ['ACTIVE', 'FUTURE'] } },
   })
   return pickDefaultBudgetYear(years)
 }
 
-const NO_BUDGET_YEAR_ERROR = {
+export const NO_BUDGET_YEAR_ERROR = {
   error: 'This household has no active or future budget year. Create a budget year before allocating income.',
   code: 'NO_BUDGET_YEAR',
 }

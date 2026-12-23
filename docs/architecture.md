@@ -124,9 +124,9 @@ budgeteer/
 - userId, name, tokenHash (SHA-256, unique), hint (first characters), scope (`READ` | `WRITE`), expiresAt (nullable; null = never), lastUsedAt (nullable), revokedAt (nullable)
 
 **agent_changes** — changes an agent prepared and saved with a `WRITE` token
-- userId, tokenId, kind (`EXPENSE` | `SAVINGS` | `PAYSLIP` | `SALARY` | `BONUS`), action (`ADD` | `UPDATE` | `DELETE`), status (`PREPARED` | `SAVED` | `UNDONE`)
-- title and context (what is shown), parentId (budget year or job; no foreign key, removed with the budget year), recordId (null until an added record exists)
-- body (JSON, the request that saves it), before and after (JSON, the record's stored fields), changes (JSON, the old and new values as shown)
+- userId, tokenId, kind (`EXPENSE` | `SAVINGS` | `PAYSLIP` | `SALARY` | `BONUS` | `JOB` | `INCOME_SHARE` | `PAYMENT`), action (`ADD` | `UPDATE` | `DELETE`), status (`PREPARED` | `SAVED` | `UNDONE`)
+- title and context (what is shown), parentId (budget year, job, the user for a job, or the change that adds the job until that is saved; no foreign key, removed with the budget year), recordId (null until an added record exists)
+- body (JSON, the request that saves it), before and after (JSON, the record's stored fields), changes (JSON, the old and new values as shown), warnings (JSON)
 - expiresAt (one hour; unsaved ones are purged hourly), savedAt, undoneAt
 
 **user_preferences** — per-user settings (1:1 with user)
@@ -515,6 +515,7 @@ GET    /users/me/api-tokens                          # session only; tokens that
 POST   /users/me/api-tokens                          # session only; { name, scope?: READ | WRITE, expiresInDays: number | null, currentPassword } — returns the token once
 DELETE /users/me/api-tokens/:tokenId                 # session only; revokes it
 GET    /users/me/agent-changes                       # the latest 50 saved changes, undone ones included
+GET    /users/me/agent-changes/prepared?ids=a,b      # prepared changes as one numbered list, with conflicts and the monthly totals before and after
 POST   /users/me/agent-changes                       # WRITE token only; checks a change and returns what would be saved, with warnings
 POST   /users/me/agent-changes/:changeId/save        # WRITE token only; saves exactly what was prepared
 POST   /users/me/agent-changes/:changeId/undo        # WRITE token or session; 409 CHANGED_SINCE when the record was changed again
@@ -688,7 +689,7 @@ GET    /config
 - A token acts as its user with the role `USER`, whatever role the user has, so an administrator's token only reaches households they are a member of
 - `revokeAllSessions` (password change or reset, role change, deactivation) revokes the user's tokens too
 - `/mcp` (`routes/mcp.ts`, tools in `lib/mcpServer.ts`) serves the Model Context Protocol over Streamable HTTP without keeping sessions. In Docker it is `/api/mcp` on the web port; nginx answers 404 under `/.well-known/` so clients looking for OAuth details don't get the app's HTML
-- Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
+- Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`, `get_month_overview`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
 - A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_bonus`, `prepare_removal`, `save_changes`, `list_recent_changes` and `undo_change`
 
 ### Changes by agents
@@ -697,6 +698,8 @@ GET    /config
 - The user confirms in the chat. The tools tell the agent to ask, but the API can't check it; the log and undo are there for when it goes wrong
 - Saving calls the app's own route in-process (`APPLY_ROUTES` in `lib/apiTokens.ts`) with a key that is random per run of the API. The same routes refuse a `WRITE` token that calls them directly, so every change is prepared and logged
 - Saving is refused when the record changed after preparing; undoing when it changed after saving. What the app updates by itself (exchange rates, a net calculated from the tax card) doesn't count as a change
-- Undo moves an added record to the trash, takes a removed one out of it, and writes a changed one's stored fields back
+- Undo moves an added record to the trash, takes a removed one out of it, and writes a changed one's stored fields back. Jobs and income shares have no trash: undoing an added share deletes it, and undoing an added job deletes it together with the trashed pay an agent added to it. That is refused while the job has anything else
+- A whole month: `get_month_overview` shows what a month has and expects, the agent prepares only the differences, and `review_changes` returns them as one list to confirm. Income of a new job is prepared with the id of the change that adds the job; it can be saved only after that change (`JOB_NOT_SAVED`), which `save_changes` handles by saving those last
+- A payment can be marked only when it's `MANUAL` and not `SKIPPED`, in a budget year whose payments are open. The paid amount is what was due, as in the app
 - Misread figures: a payslip needs its deduction lines, and gross minus the lines, plus any reimbursements in the payment, must be the net within 1. The saved net leaves reimbursements out. Warnings, which never block: gross or net more than 20% from the usual, a factor of 5 or more (decimal separator), AM-bidrag that isn't 8%, a period far from now, a month or date that already has pay, an entry with the same name, a similar bonus
-- Not possible for agents: jobs, tax cards, income allocations, budget years, marking as paid, settings. A new kind of change needs an `AgentChangeKind`, its fields in `lib/agentChanges.ts`, and its route in `APPLY_ROUTES`
+- Not possible for agents: tax cards, receipts, accounts and categories, budget years, marking the household transfer as paid, dismissing a payment, settings. A new kind of change needs an `AgentChangeKind`, its fields in `lib/agentChanges.ts`, and its route in `APPLY_ROUTES`

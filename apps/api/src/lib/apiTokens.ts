@@ -67,6 +67,10 @@ const APPLY_ROUTES = new Set([
   'POST /jobs/:id/bonuses',
   'PUT /jobs/:id/bonuses/:bonusId',
   'DELETE /jobs/:id/bonuses/:bonusId',
+  'POST /users/:id/jobs',
+  'PUT /users/:id/jobs/:jobId',
+  'PUT /income/:id/allocations/:householdId',
+  'PATCH /budget-years/:id/occurrences/:kind/:occurrenceId',
 ])
 
 /** Sent only by routes/agentChanges.ts, on the request it makes in-process to save a change. */
