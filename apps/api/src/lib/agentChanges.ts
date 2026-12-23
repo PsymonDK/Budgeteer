@@ -57,6 +57,8 @@ const LINES_NOTE = 'employee_pension: the employee\'s own share only; atp; gross
 
 const jobId = recordId.optional().describe("One of the user's own jobs, from get_my_income. Not needed with one job.")
 
+const reimbursements = amount.optional().describe('Mileage, travel or other expenses paid back to the user in the same payment, added together. They are not income, so the saved net leaves them out.')
+
 const PayslipInput = z.object({
   jobId,
   year: z.number().int().min(2000).max(2100),
@@ -65,6 +67,7 @@ const PayslipInput = z.object({
   netAmount: amount.describe('The amount paid out, exactly as printed. Never calculate it yourself: it is used to check the other figures.'),
   currencyCode: currencyCode.describe(`Currency printed on the payslip. Only ${BASE_CURRENCY} can be saved for a single month.`),
   lines: lines.min(1).describe(`Every deduction for the period. ${LINES_NOTE}`),
+  reimbursements,
   note: z.string().max(500).nullable().optional(),
 })
 
@@ -75,6 +78,7 @@ const SalaryInput = z.object({
   netAmount: amount.optional().describe('Monthly pay after deductions. Leave out when it is not known: it is calculated when the job has a Danish tax card. Needed together with lines.'),
   currencyCode: currencyCode.describe('Currency the salary is paid in'),
   lines: lines.optional().describe(`Deductions, when known from a payslip. Without them the net is calculated from the tax card if there is one. ${LINES_NOTE}`),
+  reimbursements,
 })
 
 const BonusInput = z.object({
@@ -283,13 +287,17 @@ const kr = (n: number, currency = BASE_CURRENCY) => `${n.toFixed(2)} ${currency}
 export const netFromLines = (gross: number, given: PayslipLine[]) =>
   round2(gross - given.filter((l) => l.type !== 'benefit_in_kind').reduce((s, l) => s + l.amount, 0))
 
-/** Why the figures of a payslip don't fit together, or null when they do (within 1). */
-export function payslipMismatch(gross: number, net: number, given: PayslipLine[]): string | null {
-  const expected = netFromLines(gross, given)
+/** Why the figures of a payslip don't fit together, or null when they do (within 1). `net` is the amount paid out. */
+export function payslipMismatch(gross: number, net: number, given: PayslipLine[], reimbursed = 0): string | null {
+  const expected = round2(netFromLines(gross, given) + reimbursed)
   if (Math.abs(expected - net) <= 1) return null
-  return `Gross ${gross.toFixed(2)} minus the deductions is ${expected.toFixed(2)}, but the net is ${net.toFixed(2)}: ${Math.abs(round2(expected - net)).toFixed(2)} apart. `
-    + 'A line is missing, counted twice or misread. Read the document again, and ask the user if it still does not add up. Do not change a figure just to make it fit.'
+  return `Gross ${gross.toFixed(2)} minus the deductions${reimbursed ? ' plus reimbursements' : ''} is ${expected.toFixed(2)}, but the net is ${net.toFixed(2)}: ${Math.abs(round2(expected - net)).toFixed(2)} apart. `
+    + 'A line is missing, counted twice or misread, or the payment includes reimbursements such as mileage. Read the document again, and ask the user if it still does not add up. Do not change a figure just to make it fit.'
 }
+
+/** Tells why the saved net is lower than the amount on the payslip. */
+export const reimbursementNote = (reimbursed: number | undefined) =>
+  reimbursed ? `The net leaves out ${kr(reimbursed)} in reimbursements: they are paid out, but are not income.` : null
 
 /** AM-bidrag is 8% of the pay after pension, ATP and other deductions before tax. */
 export function amBidragWarning(gross: number, given: PayslipLine[]): string | null {
@@ -310,7 +318,7 @@ const SHIFT = 5
 function shiftWarning(what: string, value: number, usual: number, currency?: string): string | null {
   const ratio = value / usual
   if (ratio < SHIFT && ratio > 1 / SHIFT) return null
-  return `${what} ${kr(value, currency)} is ${ratio > 1 ? `${ratio.toFixed(1)} times` : `only ${Math.round(ratio * 100)}% of`} ${kr(usual, currency)}. Check that the decimal separator was read correctly.`
+  return `${what} ${kr(value, currency)} is ${ratio > 1 ? `${ratio.toFixed(1)} times` : `only ${Math.round(ratio * 100)}% of`} ${kr(usual, currency)}. Check the decimal separator, and that the figures are not from the year-to-date column.`
 }
 
 /** Pay that is far from what the job usually pays. Amounts in base currency. */

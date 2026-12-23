@@ -6,7 +6,7 @@ import { prisma, includingTrashed, type PrismaTx } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { APPLY_HEADER, APPLY_KEY } from '../lib/apiTokens'
 import {
-  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, netFromLines, payslipMismatch, PrepareChangeSchema,
+  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, netFromLines, payslipMismatch, PrepareChangeSchema, reimbursementNote,
   snapshot, toPayslipLines, unusualPayWarning, type ChangeRow, type Names, type Snapshot,
 } from '../lib/agentChanges'
 import { recalculateTransfer } from '../lib/budgetTransfer'
@@ -205,7 +205,7 @@ async function preparePayslip(input: Input<'PAYSLIP'>, userId: string): Promise<
   }
   const job = await ownJob(userId, input.jobId)
   const payslipLines = toPayslipLines(input.lines)
-  const mismatch = payslipMismatch(grossAmount, netAmount, payslipLines)
+  const mismatch = payslipMismatch(grossAmount, netAmount, payslipLines, input.reimbursements)
   if (mismatch) return fail(400, mismatch, 'PAYSLIP_MISMATCH')
 
   const existing = job.overrides.find((o) => o.year === year && o.month === month)
@@ -228,6 +228,7 @@ async function preparePayslip(input: Input<'PAYSLIP'>, userId: string): Promise<
     before: existing ? snapshot(kind, { ...existing }) : null,
     after,
     warnings: [
+      reimbursementNote(input.reimbursements),
       existing && 'That month already has a payslip, which will be replaced.',
       unusualPayWarning('Gross', grossAmount, usual.gross),
       unusualPayWarning('Net', net, usual.net),
@@ -247,7 +248,7 @@ async function prepareSalary(input: Input<'SALARY'>, userId: string): Promise<Pr
 
   if (payslipLines) {
     if (input.netAmount === undefined) return fail(400, 'Pass netAmount as printed on the payslip together with the lines')
-    const mismatch = payslipMismatch(grossAmount, input.netAmount, payslipLines)
+    const mismatch = payslipMismatch(grossAmount, input.netAmount, payslipLines, input.reimbursements)
     if (mismatch) return fail(400, mismatch, 'PAYSLIP_MISMATCH')
   }
   const resolved = await resolveDeductions(job.id, job.country, grossAmount, from, payslipLines)
@@ -274,6 +275,7 @@ async function prepareSalary(input: Input<'SALARY'>, userId: string): Promise<Pr
     before: existing ? snapshot(kind, { ...existing }) : null,
     after,
     warnings: [
+      payslipLines && reimbursementNote(input.reimbursements),
       existing && 'A salary already starts on that date, and will be replaced.',
       sameMonth && `Another salary starts in the same month (${sameMonth.effectiveFrom.toISOString().slice(0, 10)}). The later date counts for the whole month.`,
       resolved.deductionsSource === 'CALCULATED' && input.netAmount !== undefined && Math.abs(input.netAmount - net) > 1
