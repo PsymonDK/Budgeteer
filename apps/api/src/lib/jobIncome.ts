@@ -366,16 +366,19 @@ export interface BudgetMonthlyIncome {
 /**
  * A job's monthly income for a budget year, in base currency.
  *
- *  - RETIRED years: the average of the twelve months of that year (salary
- *    changes, job start/end and bonuses as they actually fell).
- *  - ACTIVE / FUTURE / SIMULATION years: salary at the reference month (see
- *    getIncomeReferenceDate) plus the yearly average of the budget-included
- *    bonuses paid in the budget year.
+ *  - RETIRED and FUTURE years, and simulations of another year than the
+ *    reference month's: the average of the twelve months of that year (salary
+ *    changes, payslips, job start/end and bonuses in the months they fall).
+ *  - The ACTIVE year and simulations of the reference month's year: salary at
+ *    the reference month (see getIncomeReferenceDate) plus the yearly average
+ *    of the budget-included bonuses paid in the budget year.
  *
  * In both cases a bonus contributes amount / 12 regardless of its mode.
  */
 export function budgetMonthlyIncomeForJob(job: JobIncomeData, budgetYear: BudgetYearBasis, ref: YearMonth): BudgetMonthlyIncome {
-  if (budgetYear.status === 'RETIRED') {
+  const isAveraged = budgetYear.status === 'RETIRED' || budgetYear.status === 'FUTURE'
+    || (budgetYear.status === 'SIMULATION' && budgetYear.year !== ref.year)
+  if (isAveraged) {
     let salaryGross = ZERO
     let salaryNet = ZERO
     for (let m = 1; m <= 12; m++) {

@@ -1,26 +1,29 @@
 import { FastifyInstance } from 'fastify'
+import type { BudgetStatus } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
-import { calcIncomeForYear, getIncomeReferenceDate } from '../lib/incomeCalc'
+import { calcIncomeForYearDetailed, getIncomeReferenceDate } from '../lib/incomeCalc'
 import { assertHouseholdAccess } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
 import { compareExpenses } from '../lib/compareExpenses'
 
-async function resolveAllocationYearId(
-  budgetYearId: string,
-  householdId: string
-): Promise<string> {
-  const count = await prisma.householdIncomeAllocation.count({
-    where: { budgetYearId },
-  })
-  if (count > 0) return budgetYearId
+/**
+ * Monthly net income of a compared year. A year without income allocations (its own, or the ones
+ * a planned year borrows) uses those of the newest year that has some, still with the salaries
+ * and bonuses of the compared year.
+ */
+async function comparedIncome(year: { id: string; year: number; status: BudgetStatus; householdId: string }): Promise<number> {
+  const referenceDate = getIncomeReferenceDate(year.year, year.status)
+  const income = await calcIncomeForYearDetailed(year.id, referenceDate)
+  if (income.allocations.length > 0) return income.totalMonthlyNet.toNumber()
 
   const fallback = await prisma.budgetYear.findFirst({
-    where: { householdId, incomeAllocations: { some: {} } },
+    where: { householdId: year.householdId, incomeAllocations: { some: {} } },
     orderBy: { year: 'desc' },
     select: { id: true },
   })
-  return fallback?.id ?? budgetYearId
+  if (!fallback) return 0
+  return (await calcIncomeForYearDetailed(fallback.id, referenceDate, year)).totalMonthlyNet.toNumber()
 }
 
 export async function compareRoutes(fastify: FastifyInstance) {
@@ -66,19 +69,7 @@ export async function compareRoutes(fastify: FastifyInstance) {
       prisma.savingsEntry.findMany({ where: { budgetYearId: yearIdB } }),
     ])
 
-    // Income: resolve allocation year IDs (fall back to most recent year with
-    // allocations if the requested year has none), then compute income at the
-    // reference date of the *actual* compared year so salary snapshots stay correct.
-    const [allocYearIdA, allocYearIdB] = await Promise.all([
-      resolveAllocationYearId(yearIdA, yearA.householdId),
-      resolveAllocationYearId(yearIdB, yearB.householdId),
-    ])
-    const [incomeResultA, incomeResultB] = await Promise.all([
-      calcIncomeForYear(allocYearIdA, getIncomeReferenceDate(yearA.year, yearA.status)),
-      calcIncomeForYear(allocYearIdB, getIncomeReferenceDate(yearB.year, yearB.status)),
-    ])
-    const incomeA = incomeResultA.totalMonthlyNet
-    const incomeB = incomeResultB.totalMonthlyNet
+    const [incomeA, incomeB] = await Promise.all([comparedIncome(yearA), comparedIncome(yearB)])
 
     const expTotalA = expensesA.reduce((s, e) => s + toNum(e.monthlyEquivalent), 0)
     const expTotalB = expensesB.reduce((s, e) => s + toNum(e.monthlyEquivalent), 0)

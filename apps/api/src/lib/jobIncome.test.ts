@@ -204,10 +204,21 @@ describe('budgetMonthlyIncomeForJob', () => {
     expect(income.bonusGross.toNumber()).toBeCloseTo(3000, 6) // (12000 + 24000) / 12
   })
 
-  it('uses the salary at the reference month for ACTIVE/FUTURE years', () => {
+  it('uses the salary at the reference month for the ACTIVE year and simulations of it', () => {
     const j = job({ salaryRecords: [salary('2026-01-01', 30000, 20000), salary('2026-07-01', 36000, 24000)] })
-    expect(budgetMonthlyIncomeForJob(j, { year: 2026, status: 'FUTURE' }, { year: 2026, month: 1 }).gross.toNumber()).toBe(30000)
+    expect(budgetMonthlyIncomeForJob(j, { year: 2026, status: 'SIMULATION' }, { year: 2026, month: 1 }).gross.toNumber()).toBe(30000)
     expect(budgetMonthlyIncomeForJob(j, { year: 2026, status: 'ACTIVE' }, { year: 2026, month: 9 }).gross.toNumber()).toBe(36000)
+  })
+
+  it('averages the twelve months for FUTURE years and simulations of another year', () => {
+    const j = job({
+      salaryRecords: [salary('2020-01-01', 30000, 20000), salary('2027-07-01', 36000, 24000)],
+      overrides: [{ year: 2027, month: 1, grossAmount: d(42000), netAmount: d(28000), deductionsSource: 'MANUAL' }],
+      endDate: date('2027-10-31'),
+    })
+    const average = (42000 + 5 * 30000 + 4 * 36000) / 12
+    expect(budgetMonthlyIncomeForJob(j, { year: 2027, status: 'FUTURE' }, { year: 2027, month: 1 }).gross.toNumber()).toBe(average)
+    expect(budgetMonthlyIncomeForJob(j, { year: 2027, status: 'SIMULATION' }, { year: 2026, month: 12 }).gross.toNumber()).toBe(average)
   })
 
   it('averages the twelve months for RETIRED years', () => {

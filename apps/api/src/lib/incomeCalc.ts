@@ -30,7 +30,8 @@ export interface MemberIncome {
 }
 
 /**
- * Returns the reference date to use for income calculations based on budget year status.
+ * Returns the reference date to use for income calculations based on budget year status. Retired
+ * and future years count all twelve months whatever the date (see budgetMonthlyIncomeForJob).
  */
 export function getIncomeReferenceDate(year: number, status: BudgetStatus): Date {
   switch (status) {
