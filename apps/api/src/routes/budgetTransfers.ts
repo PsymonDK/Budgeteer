@@ -6,7 +6,8 @@ import { authenticate } from '../plugins/authenticate'
 import { assertBudgetYearAccess, modelForYear, ownershipTarget, resolveEffectiveAmount } from '../lib/ownership'
 import { effectiveCurrentMonth, loadMonthObligations, recalculateTransfer } from '../lib/budgetTransfer'
 import { paymentsOpen } from '../lib/yearEnd'
-import { calcIncomeForYear, getIncomeReferenceDate } from '../lib/incomeCalc'
+import { calcIncomeForYearDetailed, getIncomeReferenceDate } from '../lib/incomeCalc'
+import { calcProjectedIncome, isFutureYear } from '../lib/projectedYear'
 import { computeIncomeShares } from '../lib/incomeShare'
 
 const MarkPaidSchema = z.object({
@@ -100,6 +101,7 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
 
   // GET /budget-years/:id/transfers/breakdown
   // Returns monthly transfer amounts broken down by account and by household member.
+  // Optional ?forYear= projects this budget onto a future year that has none (see lib/projectedYear.ts).
   fastify.get('/budget-years/:id/transfers/breakdown', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string }
     const { sub: userId, role } = request.user
@@ -107,8 +109,16 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const budgetYear = await assertBudgetYearAccess(id, userId, role === 'SYSTEM_ADMIN')
     if (!budgetYear) return reply.status(403).send({ error: 'Forbidden' })
 
+    const query = z.object({ forYear: z.coerce.number().int().min(2000).max(2100).optional() }).safeParse(request.query)
+    if (!query.success) return reply.status(400).send({ error: 'Invalid query parameters' })
+    const { forYear } = query.data
+    if (forYear && !isFutureYear(forYear)) {
+      return reply.status(400).send({ error: 'Pick a year after the current one', code: 'FORECAST_YEAR_NOT_FUTURE' })
+    }
+    const status = forYear ? 'FUTURE' : budgetYear.status
+
     const now = new Date()
-    const budgetModel = modelForYear(budgetYear.household.budgetModel, budgetYear.status)
+    const budgetModel = modelForYear(budgetYear.household.budgetModel, status)
     const currentMonth = now.getMonth() + 1
     const currentYear = now.getFullYear()
 
@@ -118,7 +128,7 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
       ? await prisma.budgetTransfer.findFirst({ where: { budgetYearId: id, year: currentYear, month: currentMonth } })
       : null
     // Only the active budget has a transfer to follow up; other years show an average month.
-    const shown = budgetYear.status !== 'ACTIVE' ? null : thisMonths ?? await prisma.budgetTransfer.findFirst({
+    const shown = status !== 'ACTIVE' ? null : thisMonths ?? await prisma.budgetTransfer.findFirst({
       where: { budgetYearId: id, status: 'PENDING' },
       orderBy: [{ year: 'asc' }, { month: 'asc' }],
     })
@@ -166,11 +176,12 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
 
     // Compute income share per member for SHARED expense/savings allocation.
     // Falls back to equal split if no income is allocated.
-    const refDate = getIncomeReferenceDate(budgetYear.year, budgetYear.status)
-    const incomeResult = await calcIncomeForYear(id, refDate)
+    const incomeResult = forYear
+      ? await calcProjectedIncome(budgetYear, forYear)
+      : await calcIncomeForYearDetailed(id, getIncomeReferenceDate(budgetYear.year, budgetYear.status))
     const shares = computeIncomeShares(
       memberIds,
-      new Map(incomeResult.members.map((m) => [m.userId, new Decimal(m.monthlyAllocatedGross)])),
+      new Map(incomeResult.members.map((m) => [m.userId, m.monthlyAllocatedGross])),
     )
     const memberShareMap = new Map([...shares].map(([uid, share]) => [uid, share.toNumber()]))
 

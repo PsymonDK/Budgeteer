@@ -23,10 +23,11 @@ export interface TransferBreakdown {
   byMember: MemberBreakdown[]
 }
 
-export function useTransferBreakdown(budgetYearId: string | undefined) {
+/** `forYear` projects the budget onto a future year that has none of its own. */
+export function useTransferBreakdown(budgetYearId: string | undefined, forYear?: number) {
   return useQuery<TransferBreakdown>({
-    queryKey: qk.transferBreakdown(budgetYearId),
-    queryFn: async () => (await api.get<TransferBreakdown>(`/budget-years/${budgetYearId}/transfers/breakdown`)).data,
+    queryKey: qk.transferBreakdown(budgetYearId, forYear),
+    queryFn: async () => (await api.get<TransferBreakdown>(`/budget-years/${budgetYearId}/transfers/breakdown`, { params: { forYear } })).data,
     enabled: !!budgetYearId,
   })
 }
