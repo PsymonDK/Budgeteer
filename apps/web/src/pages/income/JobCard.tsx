@@ -9,7 +9,7 @@ interface JobCardProps {
   job: Job
   households: Household[]
   taxCards: Record<string, TaxCardSettings[]>
-  fmt: (v: number | string) => string
+  fmt: (v: number | string, suffix?: string) => string
   jobEditor: JobEditor
   salaryEditor: SalaryEditor
   taxCardEditor: TaxCardEditor
@@ -43,13 +43,13 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
           </p>
           {job.latestSalary && (
             <p className="text-amber-400 text-sm font-medium mt-1">
-              Net {fmt(job.latestSalary.netAmount)} / month
-              <span className="text-gray-500 text-xs font-normal ml-2">(gross {fmt(job.latestSalary.grossAmount)})</span>
+              Net {fmt(job.latestSalary.netAmount, job.latestSalary.currencyCode ?? undefined)} / month
+              <span className="text-gray-500 text-xs font-normal ml-2">(gross {fmt(job.latestSalary.grossAmount, job.latestSalary.currencyCode ?? undefined)})</span>
             </p>
           )}
           {job.upcomingSalary && (
             <p className="text-gray-400 text-xs mt-1">
-              From {fmtDate(job.upcomingSalary.effectiveFrom)}: net {fmt(job.upcomingSalary.netAmount)} / month (gross {fmt(job.upcomingSalary.grossAmount)})
+              From {fmtDate(job.upcomingSalary.effectiveFrom)}: net {fmt(job.upcomingSalary.netAmount, job.upcomingSalary.currencyCode ?? undefined)} / month (gross {fmt(job.upcomingSalary.grossAmount, job.upcomingSalary.currencyCode ?? undefined)})
             </p>
           )}
         </div>
