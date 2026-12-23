@@ -38,7 +38,7 @@ export async function findBudgetForFutureYear(householdId: string, year: number)
 }
 
 /**
- * Income on 1 January of a future year for a budget projected onto it, with the allocations the
+ * Average monthly income of a future year for a budget projected onto it, with the allocations the
  * forecast uses. `allocationsFrom` names their year when it isn't the budget itself.
  */
 export async function calcProjectedIncome(basis: { id: string; householdId: string }, year: number) {

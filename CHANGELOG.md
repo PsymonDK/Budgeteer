@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Future years count every planned income change (#315)** — Compare, the dashboard of a future year and History now use the average of that year's twelve months, so a raise, a job starting or ending and a one-month payslip count from the month they apply, like in the Forecast. Before, they used January's income for the whole year. This also moves each member's income share, and so the split of shared costs, for those years. A simulation of another year than the current one works the same way; before, it used today's income. The active year still uses the current month's income.
+
+### Fixed
+- **Bonuses in Compare (#315)** — a year that uses another year's income allocations, because it has none of its own, now counts its own bonuses instead of the other year's.
+- **Note on closed years (#315)** — the dashboard said a closed year's income is what applied in December. It is the average of the twelve months; only the note was wrong.
+
 ## [0.61.0] - 2026-12-23 — Budget year picker on the household dashboard
 
 ### Added

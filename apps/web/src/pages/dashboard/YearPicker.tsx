@@ -99,7 +99,7 @@ export function YearNote({ householdId, year, basedOn, allocationsFrom }: {
       {year.status === 'FUTURE' ? (
         <>
           {basedOn && `There is no budget for ${year.year} yet, so expenses and savings come from ${yearLabel(basedOn)}. `}
-          Income is what applies on 1 January {year.year}.{borrowed}{' '}
+          Income is the average of the twelve months of {year.year}, with the changes you have planned.{borrowed}{' '}
           <Link to={`/households/${householdId}/forecast?year=${year.year}`} className="text-amber-400 hover:text-amber-300">
             See it month by month →
           </Link>
@@ -107,7 +107,7 @@ export function YearNote({ householdId, year, basedOn, allocationsFrom }: {
       ) : year.status === 'SIMULATION' ? (
         <>A simulation of {year.year}, not your running budget.{borrowed}</>
       ) : (
-        <>A closed budget year. Income is what applied in December {year.year}.</>
+        <>A closed budget year. Income is the average of the twelve months of {year.year}.</>
       )}
     </p>
   )
