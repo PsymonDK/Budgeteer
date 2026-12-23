@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-23 — AI agents can read and update your budget
+
 ### Added
 - **Access tokens for AI agents and scripts (#321)** — Profile → Access creates a token that lets an agent or a script read your budget without your password. A token is read-only unless you allow changes, acts as you in your own households, and never has administrator rights. It is shown once, can expire, and can be revoked at any time. Changing or resetting your password revokes all your tokens.
 - **Connect AI agents over MCP (#322)** — agents that support the Model Context Protocol, such as Claude Code, can connect to `/api/mcp` with an access token and ask for your dashboard, expenses, savings, income, monthly obligations, payments, forecast and year comparison. Figures come from the same calculations as the app. It works on your own network, Tailscale or a VPN, with no extra port or container. Nothing is shared until you create a token, but what an agent reads is sent to its AI provider unless the model runs locally.
