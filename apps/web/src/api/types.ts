@@ -146,6 +146,26 @@ export interface UserIncomeSummary {
   overAllocatedJobs: { jobId: string; jobName: string; year: number; allocationPct: string }[]
 }
 
+// ── Access tokens ─────────────────────────────────────────────────────────────
+
+/** GET /users/me/api-tokens */
+export interface ApiToken {
+  id: string
+  name: string
+  /** The token's first characters */
+  hint: string
+  scope: 'READ'
+  expiresAt: string | null
+  isExpired: boolean
+  lastUsedAt: string | null
+  createdAt: string
+}
+
+/** POST /users/me/api-tokens: the only time the token itself is returned */
+export interface CreatedApiToken extends ApiToken {
+  token: string
+}
+
 // ── Accounts ──────────────────────────────────────────────────────────────────
 
 /** GET /users/me/accounts and GET /households/:id/accounts */

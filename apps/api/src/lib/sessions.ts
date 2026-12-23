@@ -110,13 +110,14 @@ export async function endSession(familyId: string): Promise<void> {
 }
 
 /**
- * Ends every session of a user: refresh tokens are deleted and access tokens issued
- * before now stop being accepted. Used on password change/reset and role changes.
+ * Ends every session of a user: refresh tokens are deleted, access tokens issued before
+ * now stop being accepted, and the tokens made for scripts and agents are revoked. Used on password change/reset and role changes.
  */
 export async function revokeAllSessions(userId: string, now: Date = new Date()): Promise<void> {
   const validAfter = new Date(Math.floor(now.getTime() / 1000) * 1000)
   await prisma.$transaction([
     prisma.refreshToken.deleteMany({ where: { userId } }),
+    prisma.apiToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
     prisma.user.update({ where: { id: userId }, data: { sessionsValidAfter: validAfter } }),
   ])
 }

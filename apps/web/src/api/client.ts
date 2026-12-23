@@ -9,6 +9,9 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+/** The address AI agents connect to (MCP), as seen from this browser. */
+export const mcpUrl = () => new URL(`${API_URL}/mcp`, window.location.origin).href
+
 // ── Tokens ────────────────────────────────────────────────────────────────────
 // The refresh token lives in an httpOnly cookie that page scripts can't read, so
 // an XSS bug can't take it elsewhere. The short-lived access token is kept only

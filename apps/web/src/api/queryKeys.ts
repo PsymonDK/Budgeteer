@@ -22,6 +22,8 @@ export const qk = {
   incomeSummaryMe: () => ['income-summary-me'] as const,
   incomeTrendMe: () => ['income-trend-me'] as const,
   incomeSankeyMe: () => ['income-sankey-me'] as const,
+  /** GET /users/me/api-tokens */
+  apiTokens: () => ['api-tokens'] as const,
   users: () => ['users'] as const,
   /** GET /me/reminders — invalidate whenever a manual item or transfer is marked or dismissed */
   reminders: () => ['reminders'] as const,
