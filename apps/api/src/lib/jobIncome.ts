@@ -18,7 +18,7 @@
  * formatting a response.
  */
 import { Decimal } from '@prisma/client/runtime/client'
-import { calcDanishBonusNet, calcDanishDeductions, BruttoItem, TaxCardInput } from './taxCalcDK'
+import { calcDanishBonusNet, calcDanishDeductions, BenefitItem, BruttoItem, PayPart, TaxCardInput } from './taxCalcDK'
 
 // ── Input shapes (structurally compatible with Prisma rows) ───────────────────
 
@@ -28,6 +28,7 @@ export interface SalaryRecordData {
   netAmount: Decimal
   rateUsed: Decimal | null
   deductionsSource: string | null
+  payParts?: unknown
 }
 
 export interface OverrideData {
@@ -36,6 +37,7 @@ export interface OverrideData {
   grossAmount: Decimal
   netAmount: Decimal
   deductionsSource: string | null
+  payParts?: unknown
 }
 
 export type BonusBudgetMode = 'ONE_OFF' | 'SPREAD_ANNUALLY'
@@ -59,6 +61,8 @@ export interface TaxCardData {
   pensionEmployerPct: Decimal | null
   atpAmount: Decimal | null
   bruttoItems: unknown
+  benefitItems?: unknown
+  netItems?: unknown
 }
 
 export interface JobIncomeData {
@@ -180,6 +184,8 @@ export function taxCardToInput(card: TaxCardData): TaxCardInput {
     pensionEmployerPct: card.pensionEmployerPct != null ? Number(card.pensionEmployerPct.toString()) : null,
     atpAmount: card.atpAmount != null ? Number(card.atpAmount.toString()) : null,
     bruttoItems: (card.bruttoItems as BruttoItem[] | null) ?? null,
+    benefitItems: (card.benefitItems as BenefitItem[] | null | undefined) ?? null,
+    netItems: (card.netItems as BruttoItem[] | null | undefined) ?? null,
   }
 }
 
@@ -200,12 +206,12 @@ export function bonusNetFromTaxCard(country: string, cards: TaxCardData[], gross
  * atDate, recalculate net from the tax card. Returns null when the stored net
  * should be used as-is. Amounts are in the record's own currency.
  */
-function recalculatedNet(job: JobIncomeData, deductionsSource: string | null, grossOriginal: Decimal, atDate: Date): Decimal | null {
-  if (deductionsSource !== null) return null
+function recalculatedNet(job: JobIncomeData, record: SalaryRecordData | OverrideData, grossOriginal: Decimal, atDate: Date): Decimal | null {
+  if (record.deductionsSource !== null) return null
   if (job.country !== 'DK') return null
   const card = pickTaxCardAt(job.taxCardSettings ?? [], atDate)
   if (!card) return null
-  const calc = calcDanishDeductions(grossOriginal.toNumber(), taxCardToInput(card))
+  const calc = calcDanishDeductions(grossOriginal.toNumber(), taxCardToInput(card), record.payParts as PayPart[] | null | undefined)
   return new Decimal(calc.net)
 }
 
@@ -248,7 +254,7 @@ export function salaryForMonth(job: JobIncomeData, year: number, month: number):
   const override = job.overrides.find((o) => o.year === year && o.month === month)
   if (override) {
     const gross = dec(override.grossAmount)
-    const net = recalculatedNet(job, override.deductionsSource, gross, taxCardDate) ?? dec(override.netAmount)
+    const net = recalculatedNet(job, override, gross, taxCardDate) ?? dec(override.netAmount)
     return { gross, net, source: 'override', record: override }
   }
 
@@ -257,7 +263,7 @@ export function salaryForMonth(job: JobIncomeData, year: number, month: number):
 
   const rate = rateOf(salary.rateUsed)
   const grossOriginal = dec(salary.grossAmount)
-  const netOriginal = recalculatedNet(job, salary.deductionsSource, grossOriginal, taxCardDate) ?? dec(salary.netAmount)
+  const netOriginal = recalculatedNet(job, salary, grossOriginal, taxCardDate) ?? dec(salary.netAmount)
   return { gross: grossOriginal.mul(rate), net: netOriginal.mul(rate), source: 'salary', record: salary }
 }
 

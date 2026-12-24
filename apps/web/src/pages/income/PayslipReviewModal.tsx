@@ -1,63 +1,62 @@
 import { useState } from 'react'
-import type { PayslipExtraction, PayslipLine, PayslipLineType } from '../../lib/parsePayslipCsv'
+import type { ExtractedLine, PayslipExtraction, PayslipLineType } from '../../lib/parsePayslipCsv'
+import { detectSankeyGroup } from '../../lib/parsePayslipCsv'
+import { calcDanishDeductions, r2 } from '../../lib/danishTaxPreview'
 import { Modal } from '../../components/Modal'
 import { inputClass, primaryBtn, secondaryBtn } from '../../lib/styles'
-import { MONTHS } from './helpers'
-import { LINE_TYPE_LABELS, LINE_TYPE_SANKEY } from './payslipLineTypes'
-import type { TaxCardDraft } from './types'
+import { changedFields, MONTHS, payPartForms, payPartsOf, taxCardAt, taxCardFormFromPayslip, taxCardFormPreview } from './helpers'
+import { LINE_TYPE_LABELS } from './payslipLineTypes'
+import { PayPartsEditor } from './PayPartsEditor'
+import { TaxCardFields } from './TaxCardFields'
+import type { PayPartForm, ReviewedPayslipDraft, TaxCardForm, TaxCardSettings } from './types'
 
 interface PayslipReviewModalProps {
   extraction: PayslipExtraction
   jobName: string
+  /** Only a Danish job has a tax card */
+  isDanish: boolean
+  taxCards: TaxCardSettings[]
   onClose: () => void
-  onConfirm: (data: PayslipExtraction, taxCard?: TaxCardDraft) => void
+  onConfirm: (draft: ReviewedPayslipDraft) => void
   isPending: boolean
 }
 
-export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, isPending }: PayslipReviewModalProps) {
+const money = (n: number) => n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+export function PayslipReviewModal({ extraction, jobName, isDanish, taxCards, onClose, onConfirm, isPending }: PayslipReviewModalProps) {
   const [employer, setEmployer] = useState(extraction.employerName)
   const [year, setYear] = useState(extraction.period.year)
   const [month, setMonth] = useState(extraction.period.month)
-  const [gross, setGross] = useState(extraction.grossSalary)
+  const [gross, setGross] = useState(String(extraction.grossSalary))
+  const [parts, setParts] = useState<PayPartForm[]>(() => payPartForms(extraction.payParts))
   const [net, setNet] = useState(extraction.netPay)
+  const [reimbursed, setReimbursed] = useState(() => r2((extraction.reimbursements ?? []).reduce((s, r) => s + r.amount, 0)))
   const [pensionEmployer, setPensionEmployer] = useState(extraction.pensionEmployerMonthly ?? 0)
-  const [lines, setLines] = useState<PayslipLine[]>(extraction.lines)
-
-  // Tax card panel
+  const [lines, setLines] = useState<ExtractedLine[]>(extraction.lines)
   const [updateTaxCard, setUpdateTaxCard] = useState(false)
-  const [traekprocent, setTraekprocent] = useState('')
-  const [personfradrag, setPersonfradrag] = useState('3875')
+  const [useAsSalary, setUseAsSalary] = useState(false)
+  const [taxCardEdits, setTaxCardEdits] = useState<Partial<TaxCardForm>>({})
 
-  const cashDeductions = lines
-    .filter((l) => l.type !== 'benefit_in_kind')
-    .reduce((s, l) => s + l.amount, 0)
-  const computedNet = Math.round((gross - cashDeductions) * 100) / 100
-  const netDiff = Math.abs(computedNet - net)
+  const grossAmount = parseFloat(gross) || 0
+  const payParts = payPartsOf(parts)
+  const deductions = lines.filter((l) => l.type !== 'benefit_in_kind').reduce((s, l) => s + l.amount, 0)
+  // Mileage and travel are paid out in the same payment, but aren't income
+  const income = r2(net - reimbursed)
+  const netDiff = Math.abs(r2(grossAmount - deductions) - income)
   const netValid = netDiff <= 1
 
-  // Derive pension percentages from payslip amounts (4 dp for accuracy)
-  const round4 = (n: number) => Math.round(n * 10000) / 10000
-  const pensionEmployeePct = gross > 0
-    ? round4(lines.filter((l) => l.sankeyGroup === 'pension_employee').reduce((s, l) => s + l.amount, 0) / gross * 100)
-    : 0
-  const pensionEmployerPct = gross > 0 && pensionEmployer > 0
-    ? round4(pensionEmployer / gross * 100)
-    : 0
-  const atpLine = lines.find((l) => l.sankeyGroup === 'atp')
-
-  // Editable tax card derived fields (pre-filled, user can override)
-  const [tcPensionEmployeePct, setTcPensionEmployeePct] = useState(() => pensionEmployeePct > 0 ? String(pensionEmployeePct) : '')
-  const [tcPensionEmployerPct, setTcPensionEmployerPct] = useState(() => pensionEmployerPct > 0 ? String(pensionEmployerPct) : '')
-  const [tcAtpAmount, setTcAtpAmount] = useState(() => atpLine ? String(atpLine.amount) : '')
-
-  // Re-sync derived fields when gross or lines change (only if user hasn't customised)
   const effectiveFrom = `${year}-${String(month).padStart(2, '0')}-01`
+  const taxCard = taxCardFormFromPayslip({
+    effectiveFrom, gross: grossAmount, payParts, lines, pensionEmployer, taxRate: extraction.taxRate, taxDeduction: extraction.taxDeduction,
+  }, taxCardAt(taxCards, effectiveFrom), taxCardEdits)
+  const preview = taxCardFormPreview(taxCard)
+  const calculatedNet = preview && calcDanishDeductions(grossAmount, preview, payParts).net
 
-  function updateLine(i: number, changes: Partial<PayslipLine>) {
+  function updateLine(i: number, changes: Partial<ExtractedLine>) {
     setLines((prev) => prev.map((l, idx) => {
       if (idx !== i) return l
       const updated = { ...l, ...changes }
-      if (changes.type) updated.sankeyGroup = LINE_TYPE_SANKEY[changes.type] as PayslipLine['sankeyGroup']
+      if (changes.type || changes.label !== undefined) updated.sankeyGroup = detectSankeyGroup(updated.type, updated.label)
       return updated
     }))
   }
@@ -71,29 +70,10 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
   }
 
   function handleConfirm() {
-    const extractionData: PayslipExtraction = {
-      ...extraction,
-      period: { year, month },
-      employerName: employer,
-      grossSalary: gross,
-      netPay: net,
-      lines,
-      pensionEmployerMonthly: pensionEmployer > 0 ? pensionEmployer : undefined,
-    }
-
-    let taxCard: TaxCardDraft | undefined
-    if (updateTaxCard && traekprocent) {
-      taxCard = {
-        effectiveFrom,
-        traekprocent: parseFloat(traekprocent),
-        personfradragMonthly: parseFloat(personfradrag) || 3875,
-        pensionEmployeePct: tcPensionEmployeePct ? parseFloat(tcPensionEmployeePct) : undefined,
-        pensionEmployerPct: tcPensionEmployerPct ? parseFloat(tcPensionEmployerPct) : undefined,
-        atpAmount: tcAtpAmount ? parseFloat(tcAtpAmount) : undefined,
-      }
-    }
-
-    onConfirm(extractionData, taxCard)
+    onConfirm({
+      year, month, employerName: employer, grossAmount, netAmount: income, payParts, lines, pensionEmployer,
+      taxCard: updateTaxCard ? taxCard : null, useAsSalary,
+    })
   }
 
   return (
@@ -126,11 +106,11 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
         </div>
 
         {/* Gross / net */}
-        <div className="grid grid-cols-1 @sm:grid-cols-3 gap-3 items-end">
+        <div className="grid grid-cols-1 @sm:grid-cols-2 gap-3 items-end">
           <div>
             <label htmlFor="payslip-review-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
-            <input id="payslip-review-modal-gross-month" type="number" value={gross} onChange={(e) => setGross(parseFloat(e.target.value) || 0)}
-              min="0.01" step="0.01" className={inputClass} />
+            <input id="payslip-review-modal-gross-month" type="number" value={gross} onChange={(e) => setGross(e.target.value)}
+              readOnly={parts.length > 0} min="0.01" step="0.01" className={inputClass} />
           </div>
           <div>
             <label htmlFor="payslip-review-modal-net-pay-to-bank" className="block text-xs font-medium text-gray-400 mb-1">
@@ -147,7 +127,14 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
             <input id="payslip-review-modal-employer-pension-month" type="number" value={pensionEmployer} onChange={(e) => setPensionEmployer(parseFloat(e.target.value) || 0)}
               min="0" step="0.01" className={inputClass} />
           </div>
+          <div>
+            <label htmlFor="payslip-review-modal-reimbursed" className="block text-xs font-medium text-gray-400 mb-1">Mileage, travel and other reimbursements</label>
+            <input id="payslip-review-modal-reimbursed" type="number" value={reimbursed} onChange={(e) => setReimbursed(parseFloat(e.target.value) || 0)}
+              min="0" step="0.01" className={inputClass} />
+          </div>
         </div>
+        {reimbursed > 0 && <p className="text-xs text-gray-500 -mt-2">Reimbursements aren&apos;t income, so {money(income)} is saved as the net.</p>}
+        <PayPartsEditor parts={parts} gross={gross} onChange={(next, sum) => { setParts(next); setGross(sum) }} />
 
         {/* Deduction lines */}
         <div>
@@ -176,20 +163,6 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
           </div>
         </div>
 
-        {/* Reimbursements (info only) */}
-        {(extraction.reimbursements?.length ?? 0) > 0 && (
-          <details className="text-xs text-gray-500">
-            <summary className="cursor-pointer hover:text-gray-400 transition-colors">
-              Reimbursements (informational only — not included in income/deductions)
-            </summary>
-            <ul className="mt-2 space-y-1 pl-3">
-              {extraction.reimbursements!.map((r: { label: string; amount: number }, i: number) => (
-                <li key={i}>{r.label}: {r.amount.toLocaleString('en', { minimumFractionDigits: 2 })}</li>
-              ))}
-            </ul>
-          </details>
-        )}
-
         {/* AI notes */}
         {(extraction.notes?.length ?? 0) > 0 && (
           <div className="bg-gray-800/50 border border-gray-700 rounded-lg px-4 py-3 text-xs text-gray-400 space-y-1">
@@ -198,87 +171,40 @@ export function PayslipReviewModal({ extraction, jobName, onClose, onConfirm, is
           </div>
         )}
 
-        {/* Tax card settings (optional) */}
-        <div className="border border-gray-700 rounded-lg overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setUpdateTaxCard((v) => !v)}
-            className="w-full flex items-center justify-between px-4 py-3 text-sm text-gray-300 hover:bg-gray-800/40 transition-colors"
-          >
-            <span className="font-medium">Also update tax card settings for future calculations</span>
-            <span className="text-xs text-gray-500">{updateTaxCard ? '▲' : '▼'}</span>
-          </button>
-
-          {updateTaxCard && (
-            <div className="px-4 pb-4 pt-1 space-y-3 border-t border-gray-700 bg-gray-900/30">
-              <p className="text-xs text-gray-500 mt-1">
-                Pension %s are derived from this payslip. Trækprocent must be entered manually (it is on your skattekort, not on the payslip).
-              </p>
-
-              {/* Pension % — derived, editable */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="payslip-review-modal-pension-employee" className="block text-xs font-medium text-gray-400 mb-1">
-                    Pension employee % <span className="text-gray-500 font-normal">(derived from payslip)</span>
-                  </label>
-                  <input id="payslip-review-modal-pension-employee" type="number" value={tcPensionEmployeePct}
-                    onChange={(e) => setTcPensionEmployeePct(e.target.value)}
-                    min="0" max="100" step="0.01" placeholder="e.g. 3.00" className={inputClass} />
-                </div>
-                <div>
-                  <label htmlFor="payslip-review-modal-pension-employer" className="block text-xs font-medium text-gray-400 mb-1">
-                    Pension employer % <span className="text-gray-500 font-normal">(derived from employer pension)</span>
-                  </label>
-                  <input id="payslip-review-modal-pension-employer" type="number" value={tcPensionEmployerPct}
-                    onChange={(e) => setTcPensionEmployerPct(e.target.value)}
-                    min="0" max="100" step="0.01" placeholder="e.g. 10.00" className={inputClass} />
-                </div>
-              </div>
-
-              {/* ATP */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="payslip-review-modal-atp-month" className="block text-xs font-medium text-gray-400 mb-1">
-                    ATP / month <span className="text-gray-500 font-normal">(derived from payslip)</span>
-                  </label>
-                  <input id="payslip-review-modal-atp-month" type="number" value={tcAtpAmount}
-                    onChange={(e) => setTcAtpAmount(e.target.value)}
-                    min="0" step="0.01" placeholder="e.g. 99.00" className={inputClass} />
-                </div>
-                <div>
-                  <label htmlFor="payslip-review-modal-effective-from" className="block text-xs font-medium text-gray-400 mb-1">Effective from</label>
-                  <input id="payslip-review-modal-effective-from" type="date" value={effectiveFrom} readOnly
-                    className={`${inputClass} text-gray-400 cursor-default`} />
-                </div>
-              </div>
-
-              {/* Trækprocent & personfradrag — must be entered manually */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="payslip-review-modal-tr-kprocent" className="block text-xs font-medium text-gray-400 mb-1">
-                    Trækprocent % <span className="text-red-400">*</span>
-                  </label>
-                  <input id="payslip-review-modal-tr-kprocent" type="number" value={traekprocent} onChange={(e) => setTraekprocent(e.target.value)}
-                    min="0" max="100" step="0.01" placeholder="e.g. 38.00" className={inputClass} />
-                </div>
-                <div>
-                  <label htmlFor="payslip-review-modal-m-nedsfradrag-dkk" className="block text-xs font-medium text-gray-400 mb-1">Månedsfradrag (DKK)</label>
-                  <input id="payslip-review-modal-m-nedsfradrag-dkk" type="number" value={personfradrag} onChange={(e) => setPersonfradrag(e.target.value)}
-                    min="0" step="0.01" className={inputClass} />
-                </div>
-              </div>
-
-              {updateTaxCard && !traekprocent && (
-                <p className="text-xs text-amber-400">Enter trækprocent to enable tax card save.</p>
-              )}
-            </div>
+        {/* What the payslip also changes */}
+        <div className="border border-gray-700 rounded-lg p-4 space-y-3">
+          {isDanish && (
+            <label className="flex items-start gap-2 text-sm text-gray-300">
+              <input type="checkbox" className="mt-1" checked={updateTaxCard} onChange={(e) => setUpdateTaxCard(e.target.checked)} />
+              <span>Update the tax card from {MONTHS[month - 1]} {year}
+                <span className="block text-xs text-gray-500">Salaries calculated from the tax card use these settings from this month on.</span></span>
+            </label>
           )}
+          {updateTaxCard && (
+            <>
+              <p className="text-xs text-gray-500">Filled in from the payslip. Remove deductions that were for this month only.</p>
+              <TaxCardFields idPrefix="payslip-review-modal-tax-card" form={taxCard} fixedDate onChange={(next) => setTaxCardEdits((prev) => ({ ...prev, ...changedFields(taxCard, next) }))} />
+              {calculatedNet === null
+                ? <p className="text-xs text-amber-400">Enter the tax rate and the monthly deduction.</p>
+                : Math.abs(calculatedNet - income) <= 2
+                  ? <p className="text-xs text-green-400">✓ With these settings Budgeteer calculates a net of {money(calculatedNet)}, like the payslip.</p>
+                  : <p className="text-xs text-amber-400">With these settings Budgeteer calculates a net of {money(calculatedNet)}, but the payslip says {money(income)}. Check which pay and benefits pension is calculated from. The difference can also be something from this month only.</p>}
+            </>
+          )}
+          <label className="flex items-start gap-2 text-sm text-gray-300">
+            <input type="checkbox" className="mt-1" checked={useAsSalary} onChange={(e) => setUseAsSalary(e.target.checked)} />
+            <span>Use this pay as the salary from {MONTHS[month - 1]} {year}
+              <span className="block text-xs text-gray-500">
+                {updateTaxCard ? 'The net is calculated from the tax card and follows later tax cards.' : `Every month from then on gets this net. ${isDanish ? 'Update the tax card too if later tax cards should change it.' : ''}`}
+                {' '}A salary that already starts this month is replaced.
+              </span></span>
+          </label>
         </div>
 
         <div className="flex gap-3 pt-1">
-          <button type="button" onClick={handleConfirm} disabled={isPending || (updateTaxCard && !traekprocent)}
+          <button type="button" onClick={handleConfirm} disabled={isPending || !netValid || lines.length === 0 || (updateTaxCard && calculatedNet === null)}
             className={`flex-1 ${primaryBtn}`}>
-            {isPending ? 'Saving…' : updateTaxCard && traekprocent ? 'Confirm, Save & Update Tax Card' : 'Confirm & Save'}
+            {isPending ? 'Saving…' : 'Confirm & Save'}
           </button>
           <button type="button" onClick={onClose}
             className={`flex-1 ${secondaryBtn}`}>

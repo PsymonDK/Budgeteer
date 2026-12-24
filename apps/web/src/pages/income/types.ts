@@ -1,3 +1,6 @@
+import type { PayslipLine } from '../../lib/parsePayslipCsv'
+import type { BenefitItem, MonthlyItem, PayPart } from '../../lib/danishTaxPreview'
+
 // Types for the personal income screen (jobs, salary history, overrides, bonuses, tax cards).
 
 export type BudgetMode = 'ONE_OFF' | 'SPREAD_ANNUALLY'
@@ -16,6 +19,7 @@ export interface SalaryRecord {
   pensionEmployerAmount: string | null
   atpAmount: string | null
   bruttoDeductionAmount: string | null
+  payParts: PayPart[] | null
   deductionsSource: string | null
   createdAt: string
 }
@@ -35,6 +39,7 @@ export interface MonthlyOverride {
   atpAmount: string | null
   bruttoDeductionAmount: string | null
   payslipLines: { label: string; amount: number; isCalculated: boolean }[] | null
+  payParts: PayPart[] | null
   deductionsSource: string | null
   createdAt: string
 }
@@ -49,7 +54,9 @@ export interface TaxCardSettings {
   pensionEmployeePct: string | null
   pensionEmployerPct: string | null
   atpAmount: string | null
-  bruttoItems: { label: string; monthlyAmount: number }[] | null
+  bruttoItems: MonthlyItem[] | null
+  benefitItems: BenefitItem[] | null
+  netItems: MonthlyItem[] | null
   createdAt: string
 }
 
@@ -114,9 +121,13 @@ export type Granularity = 'monthly' | 'quarterly' | 'yearly'
 // ── Forms ─────────────────────────────────────────────────────────────────────
 
 export interface JobForm { name: string; employer: string; country: string; startDate: string; endDate: string }
-export interface SalaryForm { grossAmount: string; netAmount: string; effectiveFrom: string; currencyCode: string }
-export interface OverrideForm { year: string; month: string; grossAmount: string; netAmount: string; note: string }
+export interface SalaryForm { grossAmount: string; netAmount: string; effectiveFrom: string; currencyCode: string; payParts: PayPartForm[] }
+export interface OverrideForm { year: string; month: string; grossAmount: string; netAmount: string; note: string; payParts: PayPartForm[] }
 export interface BonusForm { label: string; grossAmount: string; netAmount: string; paymentDate: string; includeInBudget: boolean; budgetMode: BudgetMode | ''; currencyCode: string; typeNet: boolean; includePension: boolean }
+
+/** The parts of a gross amount; without any, the gross is typed */
+export interface PayPartForm { label: string; amount: string; pensionable: boolean }
+export interface ItemForm { label: string; monthlyAmount: string; pensionable?: boolean }
 
 export interface TaxCardForm {
   effectiveFrom: string
@@ -126,7 +137,23 @@ export interface TaxCardForm {
   pensionEmployeePct: string
   pensionEmployerPct: string
   atpAmount: string
-  bruttoItems: { label: string; monthlyAmount: string }[]
+  bruttoItems: ItemForm[]
+  benefitItems: ItemForm[]
+  netItems: ItemForm[]
+}
+
+/** A payslip as checked in the review dialog. The net leaves out reimbursements. */
+export interface ReviewedPayslipDraft {
+  year: number
+  month: number
+  employerName: string
+  grossAmount: number
+  netAmount: number
+  payParts: PayPart[]
+  lines: PayslipLine[]
+  pensionEmployer: number
+  taxCard: TaxCardForm | null
+  useAsSalary: boolean
 }
 
 export interface DeductionOverrides {
@@ -134,13 +161,4 @@ export interface DeductionOverrides {
   aSkattAmount: string
   pensionEmployeeAmount: string
   atpAmount: string
-}
-
-export interface TaxCardDraft {
-  effectiveFrom: string
-  traekprocent: number
-  personfradragMonthly: number
-  pensionEmployeePct?: number
-  pensionEmployerPct?: number
-  atpAmount?: number
 }

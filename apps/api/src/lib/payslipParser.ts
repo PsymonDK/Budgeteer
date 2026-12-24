@@ -11,7 +11,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
-import type { PayslipLine } from './taxCalcDK'
+import type { PayPart, PayslipLine } from './taxCalcDK'
 
 export interface PayslipExtraction {
   period: { year: number; month: number }
@@ -19,8 +19,14 @@ export interface PayslipExtraction {
   grossSalary: number
   netPay: number
   currency: string
-  lines: PayslipLine[]
+  /** What the gross consists of */
+  payParts?: PayPart[]
+  /** `pensionable`: whether pension is also calculated from this benefit */
+  lines: (PayslipLine & { pensionable?: boolean })[]
   pensionEmployerMonthly?: number
+  /** Trækprocent and monthly deduction, when printed */
+  taxRate?: number
+  taxDeduction?: number
   reimbursements?: { label: string; amount: number }[]
   confidence: 'high' | 'medium' | 'low'
   notes?: string[]
@@ -36,6 +42,9 @@ const PayslipLineSchema = z.object({
   isCalculated: z.literal(false),
 })
 
+// The model sends null for what the payslip doesn't show
+const optional = (schema: z.ZodNumber) => schema.nullish().transform((v) => v ?? undefined)
+
 const ReimbursementSchema = z.object({
   label: z.string(),
   amount: z.number(),
@@ -47,12 +56,53 @@ const PayslipExtractionSchema = z.object({
   grossSalary: z.number().positive(),
   netPay: z.number().positive(),
   currency: z.string().default('DKK'),
+  payParts: z.array(z.object({ label: z.string(), amount: z.number() })).nullish(),
   lines: z.array(PayslipLineSchema),
-  pensionEmployerMonthly: z.number().nonnegative().optional(),
-  reimbursements: z.array(ReimbursementSchema).optional(),
+  pensionEmployerMonthly: optional(z.number().nonnegative()),
+  pensionBasis: optional(z.number().nonnegative()),
+  taxRate: optional(z.number().min(0).max(100)),
+  taxDeduction: optional(z.number().nonnegative()),
+  reimbursements: z.array(ReimbursementSchema).nullish().transform((v) => v ?? undefined),
   confidence: z.enum(['high', 'medium', 'low']),
-  notes: z.array(z.string()).optional(),
+  notes: z.array(z.string()).nullish().transform((v) => v ?? undefined),
 })
+
+/**
+ * Which parts of the pay, and which taxed benefits, add up to the amount pension is
+ * calculated from. Of several answers the one closest to "all pay, no benefits" wins.
+ * Null when nothing adds up.
+ */
+export function matchPensionBasis(basis: number, parts: number[], benefits: number[]): { parts: boolean[]; benefits: boolean[] } | null {
+  const amounts = [...parts, ...benefits]
+  if (amounts.length === 0 || amounts.length > 16) return null
+  let best: { picked: boolean[]; unusual: number } | null = null
+  for (let set = 0; set < 2 ** amounts.length; set++) {
+    const picked = amounts.map((_, i) => (set & (1 << i)) !== 0)
+    const sum = amounts.reduce((s, a, i) => (picked[i] ? s + a : s), 0)
+    if (Math.abs(sum - basis) > 0.05) continue
+    const unusual = picked.filter((p, i) => p !== i < parts.length).length
+    if (!best || unusual < best.unusual) best = { picked, unusual }
+  }
+  return best && { parts: best.picked.slice(0, parts.length), benefits: best.picked.slice(parts.length) }
+}
+
+/** Adds what follows from the figures: which parts and benefits pension is calculated from. */
+export function completeExtraction(data: z.infer<typeof PayslipExtractionSchema>): PayslipExtraction {
+  const { pensionBasis, payParts, ...rest } = data
+  const parts = (payParts ?? []).filter((p) => p.amount > 0)
+  const adds = Math.abs(parts.reduce((s, p) => s + p.amount, 0) - data.grossSalary) <= 0.01
+  const benefits = data.lines.filter((l) => l.type === 'benefit_in_kind')
+  const match = pensionBasis && adds ? matchPensionBasis(pensionBasis, parts.map((p) => p.amount), benefits.map((b) => b.amount)) : null
+  const notes = [...(data.notes ?? [])]
+  if (parts.length > 0 && !adds) notes.push('The parts of the pay do not add up to the gross, so they were left out.')
+  else if (pensionBasis && !match) notes.push(`Pension is calculated from ${pensionBasis.toFixed(2)}, which matches no combination of the pay and benefits. Check what pension is calculated from.`)
+  return {
+    ...rest,
+    payParts: adds && parts.length > 0 ? parts.map((p, i) => ({ ...p, pensionable: match ? match.parts[i] : true })) : undefined,
+    lines: data.lines.map((l) => (l.type === 'benefit_in_kind' ? { ...l, pensionable: match ? match.benefits[benefits.indexOf(l)] : false } : l)),
+    notes: notes.length > 0 ? notes : undefined,
+  }
+}
 
 const EXTRACTION_PROMPT = `You are a Danish payroll data extractor. Extract structured data from the payslip and return ONLY valid JSON matching the schema below. No prose, no markdown, no explanation.
 
@@ -66,10 +116,14 @@ const EXTRACTION_PROMPT = `You are a Danish payroll data extractor. Extract stru
 - Include: Månedsløn, Gage, Fast tillæg, AIC tillæg, Personligt tillæg, Gageregulering, Fritvalg (udbetaling), St. Bededagskompensation, Ej pensionsg. tillæg, Kompensation ADSL
 - Exclude: B-indkomst / "Employers Matched Contribution", reimbursements (km-penge, rejseafregning), holiday pay (feriepenge/ferietillæg sections), benefits in kind value lines (Fri telefon, Samsung phones) — these are taxes but not cash gross
 
+- Do not subtract negative lines (salary sacrifice, "Løntræk", "brutto" deductions): those are pre_am lines
+
+**payParts**: Each item included in grossSalary with its label and amount. They must add up to grossSalary.
+
 **netPay**: The "Overført til konto", "Nettoløn", or "Net pay" amount. This is what lands in the employee's bank account from regular salary (NOT feriepenge payout).
 
 **lines**: Each deduction with a type:
-- "benefit_in_kind": Taxable benefit values shown as positive (Fri telefon / Fritelefon value, Mobil/internet value). These reduce the AM base and affect gross for tax.
+- "benefit_in_kind": Taxable benefit values shown as positive (Fri telefon, Fri bil / company car taxable value). They are taxed but not paid out. The amount may be printed in another column than the paid amounts.
 - "pre_am": Deductions that reduce AM-indkomst — employee pension %, ATP, health insurance brutto (Sundhedssikring brutto), brutto salary sacrifice items (phone/equipment deducted from gross, i.e. negative Samsung/device lines)
 - "am_bidrag": AM-bidrag / Arbejdsmarkedsbidrag (8%)
 - "a_skat": A-skat (all income tax combined)
@@ -85,6 +139,12 @@ const EXTRACTION_PROMPT = `You are a Danish payroll data extractor. Extract stru
 - post_tax → "other_deductions"
 
 **pensionEmployerMonthly**: Employer pension contribution (firmaandel / firma andel). This is an employer cost, NOT deducted from net. Omit if not present.
+
+**pensionBasis**: The amount pension is calculated from ("Grundlag" on the pension line), when printed. It may stand in another column than the paid amounts. Null if not printed.
+
+**taxRate**: Trækprocent / income tax rate in percent, when printed, e.g. on the A-skat line. Null if not printed.
+
+**taxDeduction**: The monthly tax deduction ("Fradrag", "Månedsfradrag", "Monthly deduction") used for this payslip, when printed. Null if not printed.
 
 **reimbursements**: km-penge, rejseafregning — informational only, not income or deductions.
 
@@ -103,8 +163,12 @@ const EXTRACTION_PROMPT = `You are a Danish payroll data extractor. Extract stru
   "grossSalary": number,
   "netPay": number,
   "currency": string,
+  "payParts": [{ "label": string, "amount": number }],
   "lines": [{ "label": string, "amount": number, "type": "benefit_in_kind"|"pre_am"|"am_bidrag"|"a_skat"|"post_tax", "sankeyGroup": string, "isCalculated": false }],
-  "pensionEmployerMonthly": number | undefined,
+  "pensionEmployerMonthly": number | null,
+  "pensionBasis": number | null,
+  "taxRate": number | null,
+  "taxDeduction": number | null,
   "reimbursements": [{ "label": string, "amount": number }] | undefined,
   "confidence": "high"|"medium"|"low",
   "notes": string[] | undefined
@@ -153,7 +217,7 @@ export async function parsePayslipWithAI(input: {
 
   const response = await client.messages.create({
     model: 'claude-haiku-4-5-20251001',
-    max_tokens: 2048,
+    max_tokens: 4096,
     messages: [{ role: 'user', content }],
   })
 
@@ -177,5 +241,5 @@ export async function parsePayslipWithAI(input: {
     throw new Error(`AI response failed validation: ${result.error.message}`)
   }
 
-  return result.data as PayslipExtraction
+  return completeExtraction(result.data)
 }

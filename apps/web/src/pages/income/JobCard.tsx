@@ -73,7 +73,7 @@ export function JobCard({ job, households, taxCards, fmt, jobEditor, salaryEdito
           onToggle={() => toggleTaxCards(job.id)}
           showForm={taxCardJobId === job.id && showTaxCardForm}
           editingCardId={editingTaxCardId}
-          onShowForm={showNewTaxCardForm}
+          onShowForm={() => showNewTaxCardForm(taxCards[job.id]?.[0])}
           onEditCard={editTaxCard}
           onHideForm={hideTaxCardForm}
           onImportFromPayslip={() => importTaxCardFromPayslip(job.id)}

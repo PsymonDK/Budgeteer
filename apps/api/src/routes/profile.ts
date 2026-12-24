@@ -177,10 +177,11 @@ export async function profileRoutes(fastify: FastifyInstance) {
 
       const hasDeductions = record?.deductionsSource != null
       const deductions = hasDeductions && record ? (() => {
-        const lines = (record.payslipLines ?? []) as { amount: number; sankeyGroup?: string }[]
+        const lines = (record.payslipLines ?? []) as { amount: number; type?: string; sankeyGroup?: string }[]
         const byGroup = new Map<string, number>()
         for (const line of lines) {
-          if (line.sankeyGroup) {
+          // A taxed benefit isn't taken from the pay
+          if (line.sankeyGroup && line.type !== 'benefit_in_kind') {
             byGroup.set(line.sankeyGroup, (byGroup.get(line.sankeyGroup) ?? 0) + line.amount)
           }
         }

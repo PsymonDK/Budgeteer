@@ -37,7 +37,7 @@ export function DeductionPanel({ gross, liveCalc, overrides, onOverrideChange, h
 
   const hasManualOverride = Object.values(overrides).some((v) => v !== '')
   const displayNet = hasManualOverride
-    ? r2(gross - liveCalc.bruttoTotal - (parseFloat(overrides.amBidragAmount) || liveCalc.amBidrag) - (parseFloat(overrides.aSkattAmount) || liveCalc.aSkat) - (parseFloat(overrides.pensionEmployeeAmount) || liveCalc.pensionEmployee) - (parseFloat(overrides.atpAmount) || liveCalc.atp))
+    ? r2(gross - liveCalc.bruttoTotal - (parseFloat(overrides.amBidragAmount) || liveCalc.amBidrag) - (parseFloat(overrides.aSkattAmount) || liveCalc.aSkat) - (parseFloat(overrides.pensionEmployeeAmount) || liveCalc.pensionEmployee) - (parseFloat(overrides.atpAmount) || liveCalc.atp) - liveCalc.netTotal)
     : liveCalc.net
 
   function DeductionRow({ label, field, calcValue }: { label: string; field: keyof DeductionOverrides; calcValue: number }) {
@@ -78,22 +78,34 @@ export function DeductionPanel({ gross, liveCalc, overrides, onOverrideChange, h
     <div className="rounded-lg bg-gray-800/50 border border-gray-700 p-4 space-y-1">
       {liveCalc.bruttoTotal > 0 && (
         <div className="flex justify-between py-1.5 border-b border-gray-700/50 text-sm">
-          <span className="text-purple-300">Brutto benefits</span>
+          <span className="text-purple-300">Deductions before tax</span>
           <span className="tabular-nums text-purple-400">−{fmt2(liveCalc.bruttoTotal, baseCurrency)}</span>
         </div>
       )}
       {liveCalc.bruttoTotal > 0 && (
         <div className="flex justify-between py-1 text-xs text-gray-500 border-b border-gray-700/50">
-          <span>Taxable gross</span>
+          <span>Gross after these</span>
           <span className="tabular-nums">{fmt2(gross - liveCalc.bruttoTotal, baseCurrency)}</span>
         </div>
       )}
+      {liveCalc.benefitItems.map((b, i) => (
+        <div key={i} className="flex justify-between py-1.5 border-b border-gray-700/50 text-sm text-gray-400">
+          <span>{b.label} <span className="text-xs text-gray-500">(taxed, not paid out)</span></span>
+          <span className="tabular-nums">{fmt2(b.monthlyAmount, baseCurrency)}</span>
+        </div>
+      ))}
       <DeductionRow label="AM-bidrag (8%)" field="amBidragAmount" calcValue={liveCalc.amBidrag} />
       <DeductionRow label="A-skat" field="aSkattAmount" calcValue={liveCalc.aSkat} />
       {liveCalc.pensionEmployee > 0 && (
         <DeductionRow label="Employee pension" field="pensionEmployeeAmount" calcValue={liveCalc.pensionEmployee} />
       )}
       <DeductionRow label="ATP" field="atpAmount" calcValue={liveCalc.atp} />
+      {liveCalc.netItems.map((n, i) => (
+        <div key={i} className="flex justify-between py-1.5 border-b border-gray-700/50 text-sm">
+          <span className="text-gray-300">{n.label}</span>
+          <span className="tabular-nums text-red-400">−{fmt2(n.monthlyAmount, baseCurrency)}</span>
+        </div>
+      ))}
       <div className="flex justify-between pt-2 border-t border-gray-600 font-semibold text-sm mt-1">
         <span className="text-white">Net pay</span>
         <span className="tabular-nums text-gray-100">{fmt2(displayNet, baseCurrency)}</span>

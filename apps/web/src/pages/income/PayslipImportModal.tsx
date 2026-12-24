@@ -1,5 +1,5 @@
 import { useState, useRef, type ChangeEvent } from 'react'
-import { parsePayslipCsv } from '../../lib/parsePayslipCsv'
+import { detectSankeyGroup, parsePayslipCsv } from '../../lib/parsePayslipCsv'
 import type { PayslipExtraction, PayslipLine, PayslipLineType } from '../../lib/parsePayslipCsv'
 import { PAYSLIP_CSV_TEMPLATE } from '../../lib/payslipTemplate'
 import { api } from '../../api/client'
@@ -7,7 +7,7 @@ import { Modal } from '../../components/Modal'
 import { FormError } from '../../components/FormError'
 import { inputClass } from '../../lib/styles'
 import { MONTHS } from './helpers'
-import { LINE_TYPE_LABELS, LINE_TYPE_SANKEY } from './payslipLineTypes'
+import { LINE_TYPE_LABELS } from './payslipLineTypes'
 
 interface PayslipImportModalProps {
   jobId: string
@@ -94,7 +94,7 @@ export function PayslipImportModal({ jobId, jobName, onClose, onExtracted }: Pay
     setManLines((prev) => prev.map((l, idx) => {
       if (idx !== i) return l
       const updated = { ...l, ...changes }
-      if (changes.type) updated.sankeyGroup = LINE_TYPE_SANKEY[changes.type] as PayslipLine['sankeyGroup']
+      if (changes.type || changes.label !== undefined) updated.sankeyGroup = detectSankeyGroup(updated.type, updated.label)
       return updated
     }))
   }

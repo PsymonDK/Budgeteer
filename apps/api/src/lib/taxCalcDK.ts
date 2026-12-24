@@ -17,6 +17,20 @@ export interface BruttoItem {
   monthlyAmount: number
 }
 
+/** Taxed but not paid out, such as a company car or a free phone. */
+export interface BenefitItem extends BruttoItem {
+  /** Whether pension is calculated from it too */
+  pensionable: boolean
+}
+
+/** One part of the gross pay, such as salary, a supplement or fritvalg. */
+export interface PayPart {
+  label: string
+  amount: number
+  /** Whether pension is calculated from it */
+  pensionable: boolean
+}
+
 export interface TaxCardInput {
   traekprocent: number          // the tax card's withholding rate, all state and municipal tax, e.g. 38
   personfradragMonthly: number  // personal deduction, e.g. 3875
@@ -24,6 +38,9 @@ export interface TaxCardInput {
   pensionEmployerPct?: number | null
   atpAmount?: number | null
   bruttoItems?: BruttoItem[] | null
+  benefitItems?: BenefitItem[] | null
+  /** Fixed deductions after tax */
+  netItems?: BruttoItem[] | null
 }
 
 export type PayslipLineType = 'benefit_in_kind' | 'pre_am' | 'am_bidrag' | 'a_skat' | 'post_tax'
@@ -58,6 +75,13 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+/** What pension is calculated from: the whole gross, unless parts of the pay or benefits say otherwise. */
+export function pensionBasis(gross: number, payParts?: PayPart[] | null, benefitItems?: BenefitItem[] | null): number {
+  const withoutPension = (payParts ?? []).filter((p) => !p.pensionable).reduce((s, p) => s + p.amount, 0)
+  const benefits = (benefitItems ?? []).filter((b) => b.pensionable).reduce((s, b) => s + b.monthlyAmount, 0)
+  return round2(gross - withoutPension + benefits)
+}
+
 // ── Core calculation ──────────────────────────────────────────────────────────
 
 /**
@@ -65,15 +89,18 @@ function round2(n: number): number {
  *
  * Correct calculation order (matching real Danish payroll):
  *   1. Pre-AM deductions: bruttolønsordning items + pension employee % + ATP
- *      → all reduce AM-indkomst (the base for AM-bidrag)
+ *      → all reduce AM-indkomst (the base for AM-bidrag). Taxed benefits add to it
  *   2. AM-bidrag = 8% of AM-indkomst, truncated to whole DKK
  *   3. A-skat = trækprocent of what's left after personfradrag, truncated to whole DKK
- *   4. Net = gross − preAmTotal − amBidrag − aSkat
+ *   4. Net = gross − preAmTotal − amBidrag − aSkat − deductions after tax
+ *
+ * Pension is a percentage of the gross without the pay parts it isn't calculated
+ * from, plus the benefits it is. Brutto items don't lower it.
  *
  * Pension employer contribution is returned separately — it is an employer cost
  * only and does not appear on the employee's net pay.
  */
-export function calcDanishDeductions(gross: number, settings: TaxCardInput): DeductionResult {
+export function calcDanishDeductions(gross: number, settings: TaxCardInput, payParts?: PayPart[] | null): DeductionResult {
   const lines: PayslipLine[] = []
 
   // ── Step 1: Pre-AM deductions (reduce AM base) ─────────────────────────────
@@ -90,8 +117,12 @@ export function calcDanishDeductions(gross: number, settings: TaxCardInput): Ded
     })
   }
 
+  const benefitItems = settings.benefitItems ?? []
+  const benefitTotal = round2(benefitItems.reduce((s, i) => s + i.monthlyAmount, 0))
+  const pensionBase = pensionBasis(gross, payParts, benefitItems)
+
   const pensionEmployee = settings.pensionEmployeePct
-    ? round2(gross * settings.pensionEmployeePct / 100)
+    ? round2(pensionBase * settings.pensionEmployeePct / 100)
     : 0
   if (pensionEmployee > 0) {
     lines.push({
@@ -110,8 +141,18 @@ export function calcDanishDeductions(gross: number, settings: TaxCardInput): Ded
 
   const preAmTotal = round2(bruttoTotal + pensionEmployee + atp)
 
+  for (const item of benefitItems) {
+    lines.push({
+      label: item.label,
+      amount: item.monthlyAmount,
+      type: 'benefit_in_kind',
+      sankeyGroup: 'brutto_benefits',
+      isCalculated: true,
+    })
+  }
+
   // ── Step 2: AM-bidrag — 8% of AM-indkomst, truncated ──────────────────────
-  const amBase = gross - preAmTotal
+  const amBase = round2(gross - preAmTotal + benefitTotal)
   const amBidrag = Math.floor(amBase * AM_BIDRAG_RATE)
   lines.push({ label: 'AM-bidrag (8%)', amount: amBidrag, type: 'am_bidrag', sankeyGroup: 'am_bidrag', isCalculated: true })
 
@@ -127,12 +168,25 @@ export function calcDanishDeductions(gross: number, settings: TaxCardInput): Ded
     isCalculated: true,
   })
 
+  // ── Step 4: fixed deductions after tax ────────────────────────────────────
+  const netItems = settings.netItems ?? []
+  for (const item of netItems) {
+    lines.push({
+      label: item.label,
+      amount: item.monthlyAmount,
+      type: 'post_tax',
+      sankeyGroup: 'other_deductions',
+      isCalculated: true,
+    })
+  }
+  const netTotal = round2(netItems.reduce((s, i) => s + i.monthlyAmount, 0))
+
   // ── Pension employer (employer cost only, not deducted from net) ───────────
   const pensionEmployer = settings.pensionEmployerPct
-    ? round2(gross * settings.pensionEmployerPct / 100)
+    ? round2(pensionBase * settings.pensionEmployerPct / 100)
     : 0
 
-  const net = round2(gross - preAmTotal - amBidrag - aSkat)
+  const net = round2(gross - preAmTotal - amBidrag - aSkat - netTotal)
 
   return { lines, pensionEmployer, net, isApproximate: true }
 }

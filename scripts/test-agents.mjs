@@ -534,6 +534,41 @@ async function runTests(t, session) {
     assertAmount((await pay(`${YEAR + 1}-01`)).net, net)
   })
 
+  await t.test('a payslip saved in the app becomes the tax card and the salary, and the next card continues it', async () => {
+    const line = (label, amount, type, sankeyGroup) => ({ label, amount, type, sankeyGroup, isCalculated: false })
+    const taxCard = {
+      traekprocent: 40, personfradragMonthly: 5000, pensionEmployeePct: 5, pensionEmployerPct: 10, atpAmount: 99,
+      bruttoItems: [{ label: 'Car scheme', monthlyAmount: 2000 }],
+      benefitItems: [{ label: 'Company car', monthlyAmount: 4000, pensionable: false }, { label: 'Free phone', monthlyAmount: 300, pensionable: true }],
+      netItems: [{ label: 'Canteen', monthlyAmount: 450 }],
+    }
+    const payslip = {
+      year: YEAR + 2, month: 6, grossAmount: 53000, netAmount: 26334,
+      payParts: [{ label: 'Salary', amount: 50000, pensionable: true }, { label: 'Supplement', amount: 3000, pensionable: false }],
+      payslipLines: [
+        line('Car scheme', 2000, 'pre_am', 'brutto_benefits'), line('Pension', 2515, 'pre_am', 'pension_employee'), line('ATP', 99, 'pre_am', 'atp'),
+        line('Company car', 4000, 'benefit_in_kind', 'brutto_benefits'), line('AM-bidrag', 4214, 'am_bidrag', 'am_bidrag'), line('A-skat', 17388, 'a_skat', 'a_skat'),
+        line('Canteen', 450, 'post_tax', 'other_deductions'),
+      ],
+    }
+    const url = `/jobs/${jobId}/payslips`
+    const body = { payslip, pensionEmployerMonthly: 5030, taxCard, useAsSalary: true }
+    const before = await app(session, 'GET', `/jobs/${jobId}/taxcard`)
+    assert.equal((await refusal(session, 'POST', url, { ...body, payslip: { ...payslip, netAmount: 27000 } })).status, 400)
+    assert.equal((await refusal(token, 'POST', url, body)).status, 403)
+    assert.deepEqual(await app(session, 'GET', `/jobs/${jobId}/taxcard`), before)
+
+    const saved = await app(session, 'POST', url, body)
+    assertAmount(saved.pensionEmployerMonthly, 5030)
+    // The month itself is the payslip; the next one is calculated and gives the same net
+    assertAmount((await pay(`${YEAR + 2}-06`)).net, 26334)
+    assertAmount((await pay(`${YEAR + 2}-07`)).net, 26334)
+
+    await app(session, 'POST', `/jobs/${jobId}/taxcard`, { ...taxCard, effectiveFrom: `${YEAR + 3}-01-01`, traekprocent: 39 })
+    assertAmount((await pay(`${YEAR + 2}-12`)).net, 26334)
+    assertAmount((await pay(`${YEAR + 3}-01`)).net, 26768)
+  })
+
   await t.test('refuses a change that was not prepared and shown', async () => {
     const direct = await refusal(token, 'POST', `/budget-years/${simulation}/expenses`, newExpense)
     assert.equal(direct.code, 'API_TOKEN_PREPARE_FIRST')
