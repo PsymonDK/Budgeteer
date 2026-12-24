@@ -14,6 +14,8 @@ import { correctReceiptOcrText, learnReceiptMappings, loadReceiptClassifierConfi
 import type { ReceiptClassifierConfig } from '../lib/receiptClassifier'
 import { extractReceiptOcrText } from '../lib/receiptOcr'
 import { detectReceiptFileType } from '../lib/receiptFiles'
+import { findApiTokenById } from '../lib/apiTokens'
+import { createUploadLink, UPLOAD_LINK_MINUTES, useUploadLink } from '../lib/receiptUploadLinks'
 
 const ConfidenceSchema = z.enum(['LOW', 'MEDIUM', 'HIGH'])
 
@@ -169,82 +171,39 @@ export async function receiptRoutes(fastify: FastifyInstance) {
     const { sub: userId, role } = request.user
     if (!await assertHouseholdAccess(householdId, userId, role, reply)) return
 
-    const data = await request.file()
-    if (!data) return reply.status(400).send({ error: 'No file uploaded' })
-    if (!ALLOWED_RECEIPT_MIME_TYPES.has(data.mimetype)) {
-      return reply.status(400).send({ error: 'Only PNG, JPEG, and PDF receipts are supported' })
-    }
-    const accountId = getMultipartFieldValue(data.fields, 'accountId')
-    if (accountId) {
-      const accountError = await validateAccountAccess(accountId, householdId, userId)
-      if (accountError) return reply.status(400).send({ error: accountError })
-    }
+    const receipt = await storeUploadedReceipt(request, reply, householdId, userId)
+    if (receipt) return reply.status(201).send(serializeReceipt(receipt))
+  })
 
-    const ext = data.mimetype === 'application/pdf' ? 'pdf' : data.mimetype === 'image/png' ? 'png' : 'jpg'
-    const buffer = await data.toBuffer()
-    // The declared type is served back with the stored file, so it must match the bytes
-    if (detectReceiptFileType(buffer) !== data.mimetype) {
-      return reply.status(400).send({ error: 'The file content does not match a PNG, JPEG or PDF receipt', code: 'INVALID_FILE' })
+  // POST /households/:id/receipts/upload-links — a one-time address an agent sends a file to
+  fastify.post('/households/:id/receipts/upload-links', { preHandler: authenticate }, async (request, reply) => {
+    const { id: householdId } = request.params as { id: string }
+    const { sub: userId, role } = request.user
+    if (!request.apiToken) return reply.status(403).send({ error: 'Upload the file with POST /households/:id/receipts/upload' })
+    if (!await assertHouseholdAccess(householdId, userId, role, reply)) return
+
+    const secret = createUploadLink({ householdId, userId, apiTokenId: request.apiToken.id })
+    return reply.status(201).send({ path: `/receipt-uploads/${secret}`, expiresInMinutes: UPLOAD_LINK_MINUTES })
+  })
+
+  // POST /receipt-uploads/:token — no login: the address is the permission, for one file that becomes a draft
+  fastify.post('/receipt-uploads/:token', {
+    config: { rateLimit: { max: 20, timeWindow: '15 minutes' } },
+  }, async (request, reply) => {
+    const { token } = request.params as { token: string }
+    const link = useUploadLink(token)
+    if (!link || (await findApiTokenById(link.apiTokenId))?.scope !== 'WRITE') {
+      return reply.status(410).send({ error: 'This address was used before or has expired. Ask Budgeteer for a new one with add_receipt.', code: 'LINK_EXPIRED' })
     }
-    const fallbackCurrency = await getHouseholdReceiptCurrency(householdId)
-    const receipt = await prisma.receipt.create({
-      data: {
-        householdId,
-        uploadedByUserId: userId,
-        accountId: accountId || null,
-        sourceMimeType: data.mimetype,
-        sourceFileName: data.filename,
-        currencyCode: fallbackCurrency,
-        status: 'DRAFT',
-        confidence: 'LOW',
-        notes: [],
-      },
-      include: receiptInclude,
+    if (!await assertHouseholdAccess(link.householdId, link.userId, 'USER', reply)) return
+
+    const receipt = await storeUploadedReceipt(request, reply, link.householdId, link.userId)
+    if (!receipt) return
+    const { id, status, merchantName, purchaseDate, totalAmount, printedTotal, totalMismatch, currencyCode, itemCount, lowConfidenceCount } = serializeReceiptSummary(receipt)
+    return reply.status(201).send({
+      id, status, merchantName, purchaseDate, totalAmount, printedTotal, totalMismatch, currencyCode, itemCount, linesToReview: lowConfidenceCount, notes: receipt.notes,
+      next: 'This is a draft. It counts only after the user has reviewed and confirmed it in Budgeteer, under Receipts.',
     })
-
-    const { receiptDir, relativePath, storagePath } = buildReceiptStoragePath(receipt.id, ext)
-    fs.mkdirSync(receiptDir, { recursive: true })
-
-    let fileSize: number
-    try {
-      fs.writeFileSync(storagePath, buffer)
-      const stat = fs.statSync(storagePath)
-      fileSize = stat.size
-    } catch (err) {
-      try {
-        if (fs.existsSync(storagePath)) fs.unlinkSync(storagePath)
-      } catch {
-        // best-effort cleanup; the failure is recorded below
-      }
-      // Filesystem errors carry absolute server paths: log them, don't show them
-      request.log.error({ err }, 'Receipt file could not be stored')
-      await prisma.receipt.update({
-        where: { id: receipt.id },
-        data: { status: 'FAILED', notes: ['Receipt upload failed'] },
-      })
-      return reply.status(422).send({ error: 'Receipt upload failed', code: 'PARSE_ERROR' })
-    }
-
-    const { rawText, parsed } = await readStoredReceipt(request, {
-      householdId,
-      filePath: storagePath,
-      fileName: data.filename,
-      mimeType: data.mimetype as ReceiptMimeType,
-      fallbackCurrency,
-    })
-
-    const receiptCurrency = await resolveReceiptCurrency(parsed.currencyCode, fallbackCurrency)
-    const updated = await prisma.receipt.update({
-      where: { id: receipt.id },
-      data: {
-        sourceStoragePath: relativePath,
-        sourceFileSize: fileSize,
-        rawText: rawText || null,
-        ...parsedReceiptData(parsed, receiptCurrency),
-      },
-      include: receiptInclude,
-    })
-    return reply.status(201).send(serializeReceipt(updated))
   })
 
   // GET /households/:id/receipts
@@ -629,6 +588,93 @@ function parseRawText(rawText: string, householdId: string, config: ReceiptClass
     displayRawText: rawText,
     fallbackCurrency,
   }, householdId, config)
+}
+
+/** Stores the request's file and reads it into a draft. Null when it was refused, which is then already answered. */
+async function storeUploadedReceipt(request: FastifyRequest, reply: FastifyReply, householdId: string, userId: string) {
+  const refuse = (status: number, body: { error: string; code?: string }) => {
+    reply.status(status).send(body)
+    return null
+  }
+
+  const data = await request.file()
+  if (!data) return refuse(400, { error: 'No file uploaded' })
+  if (!ALLOWED_RECEIPT_MIME_TYPES.has(data.mimetype)) {
+    return refuse(400, { error: 'Only PNG, JPEG, and PDF receipts are supported' })
+  }
+  const accountId = getMultipartFieldValue(data.fields, 'accountId')
+  if (accountId) {
+    const accountError = await validateAccountAccess(accountId, householdId, userId)
+    if (accountError) return refuse(400, { error: accountError })
+  }
+
+  const ext = data.mimetype === 'application/pdf' ? 'pdf' : data.mimetype === 'image/png' ? 'png' : 'jpg'
+  const buffer = await data.toBuffer()
+  // toBuffer() misses the limit when it's hit in the last chunk, and returns the file cut off
+  if (data.file.truncated) return refuse(413, { error: 'The file is too large. A receipt can be at most 10 MB.', code: 'FILE_TOO_LARGE' })
+  // The declared type is served back with the stored file, so it must match the bytes
+  if (detectReceiptFileType(buffer) !== data.mimetype) {
+    return refuse(400, { error: 'The file content does not match a PNG, JPEG or PDF receipt', code: 'INVALID_FILE' })
+  }
+  const fallbackCurrency = await getHouseholdReceiptCurrency(householdId)
+  const receipt = await prisma.receipt.create({
+    data: {
+      householdId,
+      uploadedByUserId: userId,
+      accountId: accountId || null,
+      sourceMimeType: data.mimetype,
+      sourceFileName: data.filename,
+      currencyCode: fallbackCurrency,
+      status: 'DRAFT',
+      confidence: 'LOW',
+      notes: [],
+    },
+    include: receiptInclude,
+  })
+
+  const { receiptDir, relativePath, storagePath } = buildReceiptStoragePath(receipt.id, ext)
+  fs.mkdirSync(receiptDir, { recursive: true })
+
+  let fileSize: number
+  try {
+    fs.writeFileSync(storagePath, buffer)
+    const stat = fs.statSync(storagePath)
+    fileSize = stat.size
+  } catch (err) {
+    try {
+      if (fs.existsSync(storagePath)) fs.unlinkSync(storagePath)
+    } catch {
+      // best-effort cleanup; the failure is recorded below
+    }
+    // Filesystem errors carry absolute server paths: log them, don't show them
+    request.log.error({ err }, 'Receipt file could not be stored')
+    await prisma.receipt.update({
+      where: { id: receipt.id },
+      data: { status: 'FAILED', notes: ['Receipt upload failed'] },
+    })
+    return refuse(422, { error: 'Receipt upload failed', code: 'PARSE_ERROR' })
+  }
+
+  const { rawText, parsed } = await readStoredReceipt(request, {
+    householdId,
+    filePath: storagePath,
+    fileName: data.filename,
+    mimeType: data.mimetype as ReceiptMimeType,
+    fallbackCurrency,
+  })
+
+  const receiptCurrency = await resolveReceiptCurrency(parsed.currencyCode, fallbackCurrency)
+  const updated = await prisma.receipt.update({
+    where: { id: receipt.id },
+    data: {
+      sourceStoragePath: relativePath,
+      sourceFileSize: fileSize,
+      rawText: rawText || null,
+      ...parsedReceiptData(parsed, receiptCurrency),
+    },
+    include: receiptInclude,
+  })
+  return updated
 }
 
 /** Runs OCR on a stored receipt and parses the result; never throws, so an upload always leaves a draft. */
