@@ -77,6 +77,10 @@ async function findPayment(id: string): Promise<StoredRecord | null> {
 async function findRecord(kind: AgentChangeKind, id: string): Promise<StoredRecord | null> {
   if (kind === 'PRICE') return findRecord('EXPENSE', id)
   if (kind === 'PAYMENT') return findPayment(id)
+  if (kind === 'TRANSFER') {
+    const transfer = await prisma.budgetTransfer.findUnique({ where: { id } })
+    return transfer && { id, parentId: transfer.budgetYearId, isTrashed: false, values: snapshot(kind, { ...transfer }) }
+  }
   if (kind === 'PAY_SETUP') return findRecord('PAYSLIP', id)
   if (kind === 'JOB') {
     const job = await prisma.job.findUnique({ where: { id } })
@@ -135,6 +139,7 @@ async function writeRecord(tx: PrismaTx, kind: AgentChangeKind, id: string, data
     case 'JOB': return tx.job.update({ where, data })
     case 'INCOME_SHARE': return tx.householdIncomeAllocation.update({ where, data })
     case 'PAYMENT': return // see restoreValues
+    case 'TRANSFER': return tx.budgetTransfer.update({ where, data })
     case 'PRICE': return // see restorePrice
   }
 }
@@ -143,6 +148,10 @@ async function writeRecord(tx: PrismaTx, kind: AgentChangeKind, id: string, data
 async function restoreValues(tx: PrismaTx, kind: AgentChangeKind, id: string, values: Snapshot) {
   if (kind === 'INCOME_SHARE') {
     await writeRecord(tx, kind, id, { allocationPct: values.allocationPct })
+    return
+  }
+  if (kind === 'TRANSFER') {
+    await writeRecord(tx, kind, id, { status: values.status, actualAmount: values.actualAmount, paidAt: values.paidAt })
     return
   }
   if (kind === 'PAYMENT') {
@@ -681,7 +690,8 @@ async function prepareIncomeShare({ kind, jobId, householdId, pct }: Input<'INCO
   }
 }
 
-async function preparePayment({ kind, paymentId, status }: Input<'PAYMENT'>, userId: string): Promise<Prepared> {
+async function preparePayment({ kind, paymentId, status, reason }: Input<'PAYMENT'>, userId: string): Promise<Prepared> {
+  if ((status === 'DISMISSED') !== (reason !== undefined)) return fail(400, 'Pass a reason with DISMISSED, and only then. Ask the user which one it is.')
   const existing = await findRecord(kind, paymentId)
   if (!existing || existing.isTrashed) return fail(404, 'Payment not found')
   const year = await payableBudgetYear(existing.parentId, userId)
@@ -694,9 +704,69 @@ async function preparePayment({ kind, paymentId, status }: Input<'PAYMENT'>, use
   if (before.status === 'SKIPPED') return fail(409, 'This month is closed; its unpaid amount was moved to the next month', 'OCCURRENCE_CLOSED')
   const paid = status === 'PAID'
   return {
-    kind, action: 'UPDATE', parentId: existing.parentId, context: `${year.household.name}, ${year.year}`, recordId: paymentId, body: { status }, before,
-    after: { ...before, status, dismissReason: null, actualAmount: paid ? before.dueAmount : null, paidAt: paid ? new Date().toISOString() : null },
+    kind, action: 'UPDATE', parentId: existing.parentId, context: `${year.household.name}, ${year.year}`, recordId: paymentId, body: withoutUndefined({ status, reason }), before,
+    after: { ...before, status, dismissReason: reason ?? null, actualAmount: paid ? before.dueAmount : null, paidAt: paid ? new Date().toISOString() : null },
     warnings: [],
+  }
+}
+
+async function prepareTransfer({ kind, transferId, status, amount }: Input<'TRANSFER'>, userId: string): Promise<Prepared> {
+  const existing = await findRecord(kind, transferId)
+  if (!existing) return fail(404, 'Transfer not found')
+  const year = await assertBudgetYearAccess(existing.parentId, userId, false)
+  if (!year) return fail(404, 'Transfer not found')
+  if (!paymentsOpen(year)) return fail(400, 'The payments of this budget year are closed', 'BUDGET_YEAR_READ_ONLY')
+  const before = existing.values
+  const paid = status === 'PAID'
+  if (!paid && amount !== undefined) return fail(400, 'Pass amount only with PAID')
+  const planned = Number(before.calculatedAmount)
+  // Marked before, and no other amount given: what was marked stays
+  const actualAmount = amount ?? (before.status === 'PENDING' ? planned : Number(before.actualAmount))
+  if (paid && actualAmount <= 0) return fail(400, 'Nothing is planned for this month. Pass the amount that was transferred.')
+  const now = new Date()
+  const isAhead = Number(before.year) * 12 + Number(before.month) > now.getFullYear() * 12 + now.getMonth() + 1
+  return {
+    kind, action: 'UPDATE', parentId: existing.parentId, context: `${year.household.name}, ${year.simulationName ?? year.year}`, recordId: transferId,
+    body: paid ? { actualAmount } : null, before,
+    after: { ...before, status: !paid ? 'PENDING' : actualAmount === planned ? 'PAID' : 'ADJUSTED', actualAmount: paid ? actualAmount : null, paidAt: paid ? now.toISOString() : null },
+    warnings: [
+      paid && actualAmount !== planned && `The planned amount is ${planned.toFixed(2)} ${BASE_CURRENCY}.`,
+      paid && priceWarning(actualAmount, planned, BASE_CURRENCY),
+      paid && isAhead && 'This transfer is for a later month.',
+      year.household.transferPaymentMethod === 'AUTOMATIC' && 'This household has an automatic transfer, which Budgeteer marks as paid by itself when it is due.',
+    ],
+  }
+}
+
+const sameDate = (a: unknown, b: unknown) => new Date(a as string).getTime() === new Date(b as string).getTime()
+
+/** Takes a record out of the trash, also one that a person removed. */
+async function prepareRestore({ record: kind, id }: Input<'RESTORE'>, userId: string): Promise<Prepared> {
+  const existing = await findRecord(kind, id)
+  if (!existing?.isTrashed) return fail(404, 'Not found in the trash')
+  const { parentId, values } = existing
+  if (isEntry(kind)) {
+    const { householdId, context } = await editableBudgetYear(parentId, userId)
+    const where = { budgetYearId: parentId, label: { equals: String(values.label), mode: 'insensitive' as const } }
+    const same = kind === 'EXPENSE' ? await prisma.expense.findFirst({ where }) : await prisma.savingsEntry.findFirst({ where })
+    return {
+      kind, action: 'RESTORE', parentId, context, recordId: id, body: { householdId }, before: null, after: values,
+      warnings: [same && `There is already an entry called "${same.label}" (id ${same.id}, ${same.amount.toFixed(2)} ${same.currencyCode ?? BASE_CURRENCY}, ${same.frequency}). With this one it would count twice.`],
+    }
+  }
+  const job = await ownJob(userId, parentId)
+  if (kind === 'TAX_CARD') {
+    if (job.taxCardSettings.some((c) => sameDate(c.effectiveFrom, values.effectiveFrom))) return fail(409, 'Another tax card already starts on that date. Change or remove that one first.')
+    return payChange(job, { kind, action: 'RESTORE', recordId: id, body: null }, userId, [])
+  }
+  const isDouble = kind === 'SALARY' ? job.salaryRecords.some((r) => sameDate(r.effectiveFrom, values.effectiveFrom))
+    : kind === 'BONUS' && job.bonuses.some((b) => sameDate(b.paymentDate, values.paymentDate) && b.label.toLowerCase() === String(values.label).toLowerCase())
+  return {
+    kind, action: 'RESTORE', parentId, context: job.name, recordId: id, body: null, before: null, after: values,
+    warnings: [
+      isDouble && (kind === 'SALARY' ? 'Another salary starts on the same date. Ask which one counts, and remove the other.' : 'There is already a bonus with this name on that date. With this one it would count twice.'),
+      values.deductionsSource === 'CALCULATED' && 'Its net was calculated when it was removed, and does not follow a tax card that changed after that.',
+    ],
   }
 }
 
@@ -720,17 +790,22 @@ function prepare(input: Prepare, userId: string): Promise<Prepared> {
     case 'INCOME_SHARE': return prepareIncomeShare(input, userId)
     case 'PAYMENT': return preparePayment(input, userId)
     case 'PRICE': return preparePrice(input, userId)
+    case 'TRANSFER': return prepareTransfer(input, userId)
     case 'REMOVAL': return prepareRemoval(input, userId)
+    case 'RESTORE': return prepareRestore(input, userId)
   }
 }
 
 // ── Saving ────────────────────────────────────────────────────────────────────
 
-const COLLECTION: Record<Exclude<AgentChangeKind, 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'PRICE' | 'TAX_CARD' | 'PAY_SETUP'>, string> = { EXPENSE: 'expenses', SAVINGS: 'savings', PAYSLIP: 'overrides', SALARY: 'salary', BONUS: 'bonuses' }
+const COLLECTION: Record<Exclude<AgentChangeKind, 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'TRANSFER' | 'PRICE' | 'TAX_CARD' | 'PAY_SETUP'>, string> = { EXPENSE: 'expenses', SAVINGS: 'savings', PAYSLIP: 'overrides', SALARY: 'salary', BONUS: 'bonuses' }
+
+const TRASH_KIND: Record<keyof typeof COLLECTION, string> = { EXPENSE: 'expense', SAVINGS: 'savings', PAYSLIP: 'override', SALARY: 'salary', BONUS: 'bonus' }
 
 /** The app's own route that makes the change. */
 function saveRequest(change: AgentChange & { kind: Exclude<AgentChangeKind, 'TAX_CARD' | 'PAY_SETUP'> }): { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string } {
   const after = change.after as Snapshot
+  if (change.kind === 'TRANSFER') return { method: 'PATCH', url: `/budget-years/${change.parentId}/transfers/${change.recordId}/${after.status === 'PENDING' ? 'mark-pending' : 'mark-paid'}` }
   if (change.kind === 'JOB') {
     const url = `/users/${change.parentId}/jobs`
     return change.recordId ? { method: 'PUT', url: `${url}/${change.recordId}` } : { method: 'POST', url }
@@ -738,6 +813,10 @@ function saveRequest(change: AgentChange & { kind: Exclude<AgentChangeKind, 'TAX
   if (change.kind === 'INCOME_SHARE') return { method: 'PUT', url: `/income/${change.parentId}/allocations/${after.householdId}` }
   if (change.kind === 'PAYMENT') return { method: 'PATCH', url: `/budget-years/${change.parentId}/occurrences/${after.type}/${change.recordId}` }
   if (change.kind === 'PRICE') return { method: 'POST', url: `/budget-years/${change.parentId}/expenses/${change.recordId}/price` }
+  if (change.action === 'RESTORE') {
+    const trash = isEntry(change.kind) ? `/households/${(change.body as { householdId: string }).householdId}/trash` : `/users/${change.userId}/income/trash`
+    return { method: 'POST', url: `${trash}/${TRASH_KIND[change.kind]}/${change.recordId}/restore` }
+  }
   const collection = `/${isEntry(change.kind) ? 'budget-years' : 'jobs'}/${change.parentId}/${COLLECTION[change.kind]}`
   if (change.action === 'DELETE') return { method: 'DELETE', url: `${collection}/${change.recordId}` }
   // A month's payslip is added and replaced by the same request
@@ -752,7 +831,7 @@ const CHANGED_SINCE = 'This was changed in Budgeteer after the change was prepar
 async function hasSameNet(change: AgentChange): Promise<boolean> {
   const after = change.after as Snapshot | null
   const body = change.body as { payslipLines?: unknown; netAmount?: number | null } | null
-  if (!after || change.action === 'DELETE') return true
+  if (!after || change.action === 'DELETE' || change.action === 'RESTORE') return true
   const shown = after.deductionsSource === 'CALCULATED' ? Number(after.netAmount) : null
   const job = () => prisma.job.findUniqueOrThrow({ where: { id: change.parentId }, include: JOB_INCOME_INCLUDE })
   if (change.kind === 'SALARY' && !body?.payslipLines) {
@@ -775,7 +854,7 @@ async function assertUnchanged(change: AgentChange) {
     unchanged = sameLines(lines, await priceLinesNow(lines))
   } else if (change.recordId) {
     const current = await findRecord(change.kind, change.recordId)
-    unchanged = current !== null && !current.isTrashed && isSameRecord(change.before as Snapshot, current.values)
+    unchanged = current !== null && current.isTrashed === (change.action === 'RESTORE') && isSameRecord((change.before ?? change.after) as Snapshot, current.values)
   } else {
     // Another payslip for the month, or salary from the date, would be replaced or doubled
     const after = change.after as Snapshot
@@ -791,7 +870,7 @@ async function assertUnchanged(change: AgentChange) {
 
 /** Income of a job from the same list belongs to the saved job, not to the change that added it. */
 async function withSavedJob(change: AgentChange): Promise<AgentChange> {
-  if (isEntry(change.kind) || change.kind === 'JOB' || change.kind === 'PAYMENT' || change.kind === 'PRICE') return change
+  if (isEntry(change.kind) || change.kind === 'JOB' || change.kind === 'PAYMENT' || change.kind === 'TRANSFER' || change.kind === 'PRICE') return change
   const added = await prisma.agentChange.findFirst({ where: { id: change.parentId, userId: change.userId, kind: 'JOB' } })
   if (!added) return change
   if (added.status !== 'SAVED' || !added.recordId) return fail(409, `Save the new job "${added.title}" first.`, 'JOB_NOT_SAVED')
@@ -805,7 +884,7 @@ async function savePayChange(change: AgentChange & { kind: 'TAX_CARD' | 'PAY_SET
   const [before, after] = [change.before, change.after] as Snapshot[]
   if (change.recordId) {
     const record = await findRecord(change.kind, change.recordId)
-    if (!record || record.isTrashed) return fail(409, CHANGED_SINCE, 'CHANGED_SINCE')
+    if (!record || record.isTrashed !== (change.action === 'RESTORE')) return fail(409, CHANGED_SINCE, 'CHANGED_SINCE')
   }
   return prisma.$transaction(async (tx) => {
     const result = await applyPayChange(tx, job, change, userId)
@@ -886,7 +965,7 @@ async function undoChange(id: string, userId: string, log: FastifyInstance['log'
   if (change.status === 'UNDONE') return fail(409, 'This change was already undone')
   const { kind, action, recordId, parentId } = change
   if (isEntry(kind) || kind === 'PRICE') await editableBudgetYear(parentId, userId)
-  else if (kind === 'PAYMENT') await payableBudgetYear(parentId, userId)
+  else if (kind === 'PAYMENT' || kind === 'TRANSFER') await payableBudgetYear(parentId, userId)
   else await ownJob(userId, kind === 'JOB' ? recordId : parentId)
   if (isPayChange(kind)) return undoPay(change)
 
@@ -900,13 +979,13 @@ async function undoChange(id: string, userId: string, log: FastifyInstance['log'
     if (kind === 'PRICE') await restorePrice(tx, change.before as Snapshot, change.after as Snapshot, userId)
     else if (action === 'ADD' && kind === 'JOB') await removeAddedJob(tx, recordId, userId)
     else if (action === 'ADD' && kind === 'INCOME_SHARE') await tx.householdIncomeAllocation.delete({ where: { id: recordId } })
-    else if (action === 'ADD') await writeRecord(tx, kind, recordId, { deletedAt: new Date(), deletedByUserId: userId })
+    else if (action === 'ADD' || action === 'RESTORE') await writeRecord(tx, kind, recordId, { deletedAt: new Date(), deletedByUserId: userId })
     else if (action === 'DELETE') await writeRecord(tx, kind, recordId, { deletedAt: null, deletedByUserId: null })
     else await restoreValues(tx, kind, recordId, change.before as Snapshot)
     return tx.agentChange.findUniqueOrThrow({ where: { id } })
   })
 
-  if (isEntry(kind) || kind === 'PAYMENT' || kind === 'PRICE') {
+  if (isEntry(kind) || kind === 'PAYMENT' || kind === 'TRANSFER' || kind === 'PRICE') {
     await recalculateTransfer(parentId).catch((err) => log.error({ err }, 'recalculateTransfer failed'))
   } else if (action === 'UPDATE' && (change.before as Snapshot).deductionsSource === 'CALCULATED') {
     // The tax card may have changed since the values that were put back

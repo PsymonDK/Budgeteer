@@ -5,7 +5,7 @@ import { Prisma, type AgentChangeAction } from '@prisma/client'
 import { createHash } from 'crypto'
 import { prisma, type PrismaTx } from '../lib/prisma'
 import { payDifference, snapshot, type PayRecord, type PayRecordKind, type Snapshot } from '../lib/agentChanges'
-import { createTaxCard, CreateTaxCardSchema, recalculateSalaryDeductions, trashTaxCard, updateTaxCard, UpdateTaxCardSchema } from './jobs'
+import { createTaxCard, CreateTaxCardSchema, recalculateSalaryDeductions, restoreTaxCard, trashTaxCard, updateTaxCard, UpdateTaxCardSchema } from './jobs'
 import { savePayslip, SavePayslipSchema } from './payslips'
 
 interface PayJob { id: string; country: string; startDate: Date; endDate: Date | null }
@@ -41,6 +41,7 @@ export async function applyPayChange(tx: PrismaTx, job: PayJob, { kind, action, 
   if (kind === 'PAY_SETUP') id = (await savePayslip(tx, job, SavePayslipSchema.parse(body))).id
   else if (action === 'ADD') id = (await createTaxCard(tx, job, CreateTaxCardSchema.parse(body))).id
   else if (action === 'UPDATE') await updateTaxCard(tx, job, id!, UpdateTaxCardSchema.parse(body))
+  else if (action === 'RESTORE') await restoreTaxCard(tx, job, id!)
   else await trashTaxCard(tx, job, id!, userId)
   const end = await payState(tx, job.id)
   return { recordId: id!, ...payDifference(start, end), state: fingerprint(end) }

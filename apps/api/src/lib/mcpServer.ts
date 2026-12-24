@@ -27,6 +27,10 @@ interface HouseholdRow {
   members: { userId: string; user: { name: string } }[]
 }
 
+interface TrashRow { kind: string; id: string; deletedAt: string; deletedBy: { name: string | null } | null }
+
+const TRASH_RECORDS: Record<string, string> = { expense: 'EXPENSE', savings: 'SAVINGS', salary: 'SALARY', override: 'PAYSLIP', bonus: 'BONUS', taxcard: 'TAX_CARD' }
+
 interface TaxCardRow {
   id: string
   effectiveFrom: string
@@ -87,7 +91,7 @@ const MAKING_CHANGES = `The user can also have you enter things, for example fro
 
 When the user gives you a month's payslips and bills, or asks what a month still needs:
 1. Call get_month_overview for that month, and list_expenses for how the bills are budgeted.
-2. Read every document and match it to a job, an expense or a savings entry. Prepare only what is missing or different. A manual payment the documents show was paid can be marked with prepare_payment.
+2. Read every document and match it to a job, an expense or a savings entry. Prepare only what is missing or different. A manual payment the documents show was paid can be marked with prepare_payment, and the household's transfer with prepare_transfer.
 3. An expense's amount is what is budgeted every time it's paid. When a bill differs, ask whether the new price is for that month only, from that month on, or for the whole year, and whether it should be budgeted at all. Use prepare_price_change for the first two and prepare_expense for the whole year. Savings have one amount for the whole year.
 4. For a job that isn't in Budgeteer, use prepare_job, then pass the id it returns as jobId for its salary, payslip and prepare_income_share. Ask for the first day and the household's share when you don't know them.
 5. A payslip whose tax rate, monthly deduction, pension or fixed deductions differ from the job's tax card in get_my_income may mean that the tax card changed: ask. With taxCard and useAsSalary, prepare_payslip also makes it the tax card and the usual salary from that month on.
@@ -274,7 +278,7 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
 
   readTool('get_month_overview', {
     title: 'A month in detail',
-    description: "What Budgeteer has and expects for one month: the user's own jobs with their pay and whether the month's payslip is entered, bonuses paid, and every expense and savings payment due, with whether it is paid. Start here to find what is missing or has changed.",
+    description: "What Budgeteer has and expects for one month: the user's own jobs with their pay and whether the month's payslip is entered, bonuses paid, every expense and savings payment due, and the household's transfer into the budget account, with whether each is paid. Start here to find what is missing or has changed.",
     inputSchema: z.object({
       householdId,
       year: year.optional().describe('Default: the current year'),
@@ -309,14 +313,21 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
 
     const budgetYear = years.find((row) => row.year === y && row.status !== 'SIMULATION')
     if (!budgetYear) return { period, income, payments: [], note: `This household has no budget for ${y}.` }
-    const [{ items: payments, totals }, tracked] = await Promise.all([
+    const [{ items: payments, totals }, tracked, transfers] = await Promise.all([
       read<{ items: { kind: string; entryId: string }[]; totals: unknown }>(`/budget-years/${budgetYear.id}/payments${query({ month: m })}`),
-      read<{ items: { id: string; kind: string; entryId: string }[]; overdue: { id: string; kind: string; label: string; month: number; dueAmount: string }[] }>(`/budget-years/${budgetYear.id}/occurrences${query({ month: m })}`),
+      read<{ items: { id: string; kind: string; entryId: string }[]; overdue: { id: string; kind: string; label: string; month: number; dueAmount: string }[]; transferPaymentMethod: string }>(`/budget-years/${budgetYear.id}/occurrences${query({ month: m })}`),
+      read<{ id: string; year: number; month: number; calculatedAmount: string; actualAmount: string | null; status: string }[]>(`/budget-years/${budgetYear.id}/transfers`),
     ])
+    const asTransfer = ({ id, month, calculatedAmount, actualAmount, status }: (typeof transfers)[number]) =>
+      ({ transferId: id, month, plannedAmount: calculatedAmount, transferredAmount: actualAmount, isPaid: status !== 'PENDING' })
+    const own = transfers.filter((t) => t.year === y)
+    const transfer = own.find((t) => t.month === m)
     return {
       period,
       budgetYearId: budgetYear.id,
       income,
+      transfer: transfer && { ...asTransfer(transfer), paymentMethod: tracked.transferPaymentMethod },
+      unpaidTransfersFromEarlierMonths: own.filter((t) => t.month < m && t.status === 'PENDING').map(asTransfer),
       payments: payments.map((p) => ({ ...p, paymentId: tracked.items.find((o) => o.kind === p.kind && o.entryId === p.entryId)?.id })),
       paymentTotals: totals,
       unpaidFromEarlierMonths: tracked.overdue.map(({ id, kind, label, month, dueAmount }) => ({ paymentId: id, kind, label, month, amount: dueAmount })),
@@ -416,11 +427,39 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
     }, async ({ householdId: id, ...args }) => prepare({ kind: 'INCOME_SHARE' as const, ...args, ...{ householdId: decodeURIComponent(await resolveHousehold(id)) } }))
 
     tool('prepare_payment', {
-      title: 'Prepare marking a payment as paid',
-      description: `Marks one month's payment of an expense or savings entry as paid, or as not paid. Only for payments made by hand (MANUAL) that have a paymentId in get_month_overview. It only records it: no money is moved. ${NOT_SAVED}`,
+      title: 'Prepare marking a payment as paid, or taking it off the list',
+      description: `Marks one month's payment of an expense or savings entry as paid or as not paid, or takes it off that month's list. Only for payments made by hand (MANUAL) that have a paymentId in get_month_overview. It only records it: no money is moved. ${NOT_SAVED}`,
       inputSchema: CHANGE_INPUTS.PAYMENT,
       annotations,
     }, async (args) => prepare({ ...args, kind: 'PAYMENT' }))
+
+    tool('prepare_transfer', {
+      title: 'Prepare marking the household transfer as paid',
+      description: `Marks one month's transfer into the household's budget account as paid, also with another amount than planned, or as not paid. Another amount can change what is planned for later months. It only records it: no money is moved. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.TRANSFER,
+      annotations,
+    }, async (args) => prepare({ ...args, kind: 'TRANSFER' }))
+
+    readTool('list_trash', {
+      title: 'Trash',
+      description: "What was removed and can be restored: the household's expenses and savings, and the user's own salaries, payslips, bonuses and tax cards, with when and by whom. record and id are what prepare_restore takes.",
+      inputSchema: z.object({ householdId }),
+    }, async (args) => {
+      const [entries, income] = await Promise.all([
+        read<TrashRow[]>(`/households/${await resolveHousehold(args.householdId)}/trash`),
+        read<TrashRow[]>(`/users/${userId}/income/trash`),
+      ])
+      return [...entries, ...income]
+        .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+        .map(({ kind, deletedAt, deletedBy, ...row }) => ({ record: TRASH_RECORDS[kind], ...row, removedAt: deletedAt, removedBy: deletedBy?.name }))
+    })
+
+    tool('prepare_restore', {
+      title: 'Prepare restoring a record from the trash',
+      description: `Takes an expense, savings entry, payslip, salary, bonus or tax card out of the trash, so that it counts again. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.RESTORE,
+      annotations,
+    }, async (args) => prepare({ ...args, kind: 'RESTORE' }))
 
     readTool('review_changes', {
       title: 'Prepared changes as one list',

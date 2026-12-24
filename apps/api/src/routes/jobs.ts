@@ -383,6 +383,12 @@ export async function trashTaxCard(tx: PrismaTx, job: TaxCardJob, id: string, us
   await recalculateSalaryDeductions(job.id, job.country, tx)
 }
 
+/** Takes a tax card out of the trash. Deductions calculated from tax cards depend on which cards are live. */
+export async function restoreTaxCard(tx: PrismaTx, job: Pick<TaxCardJob, 'id' | 'country'>, id: string) {
+  await tx.taxCardSettings.update({ where: { id }, data: { deletedAt: null, deletedByUserId: null } })
+  await recalculateSalaryDeductions(job.id, job.country, tx)
+}
+
 // ── Routes ────────────────────────────────────────────────────────────────────
 
 export async function jobRoutes(fastify: FastifyInstance) {
