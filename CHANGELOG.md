@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-24 — Net pay as on the payslip
+
 ### Added
 - **Pay, benefits and deductions as on the payslip (#335)** — the net calculated from a Danish tax card was too high for pay with more than a plain salary. A tax card can now also have taxed benefits, such as a company car or a free phone, and fixed deductions after tax, such as canteen or staff club. A salary or one-month override can be split into parts, such as salary, supplements and fritvalg, each with whether pension is calculated from it. **Nothing changes until you fill these in.** Then the net of the salaries that use the tax card changes, and with it each member's share, planned transfers, the dashboard, Compare and the Forecast.
 - **A payslip can become the tax card and the salary (#335)** — the payslip import fills in the whole tax card, shows the net Budgeteer calculates next to the net on the payslip, and can use the pay as the salary from that month on. It is saved all at once or not at all.
