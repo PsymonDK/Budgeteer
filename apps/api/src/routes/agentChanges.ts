@@ -6,9 +6,10 @@ import { prisma, includingTrashed, type PrismaTx } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { APPLY_HEADER, APPLY_KEY } from '../lib/apiTokens'
 import {
-  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, listConflicts, monthlyDifference, netFromLines, payslipMismatch, PrepareChangeSchema, priceSnapshot, priceWarning, reimbursementNote,
-  snapshot, toPayslipLines, unusualPayWarning, type ChangeRow, type Names, type Snapshot, type SnapshotLine,
+  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isPayChange, isSameRecord, listConflicts, monthlyDifference, netFromLines, payPartsMismatch, payRecordsOf, payslipMismatch, pensionPctWarning, PrepareChangeSchema, priceSnapshot, priceWarning, reimbursementNote,
+  samePayRecords, snapshot, taxCardFromPayslip, taxCardWarnings, toPayslipLines, toTaxCardFields, unusualPayWarning, type ChangeRow, type Names, type PayRecord, type Snapshot, type SnapshotLine,
 } from '../lib/agentChanges'
+import { applyPayChange, previewPayChange, undoPayChange, type PayChange } from './agentPay'
 import { allocationPctByYear } from '../lib/incomeAllocation'
 import { dueAmount } from '../lib/occurrences'
 import { paymentsOpen } from '../lib/yearEnd'
@@ -18,7 +19,7 @@ import { planPriceLines } from '../lib/priceLines'
 import { BASE_CURRENCY, resolveSaveRate } from '../lib/currency'
 import { toNum } from '../lib/decimal'
 import { JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
-import { bonusNetFromTaxCard, isJobActiveInMonth, salaryForMonth, yearMonthOfStoredDate } from '../lib/jobIncome'
+import { bonusNetFromTaxCard, isJobActiveInMonth, monthStartUTC, pickTaxCardAt, salaryForMonth, salaryRecordForMonth, yearMonthOfStoredDate } from '../lib/jobIncome'
 import { assertBudgetYearAccess, findUsableCategory, getActiveMembership, validateAccountAccess, validateOwnership } from '../lib/ownership'
 import type { PayPart } from '../lib/taxCalcDK'
 import { findDefaultBudgetYear, NO_BUDGET_YEAR_ERROR, recalculateSalaryDeductions, resolveDeductions } from './jobs'
@@ -76,6 +77,7 @@ async function findPayment(id: string): Promise<StoredRecord | null> {
 async function findRecord(kind: AgentChangeKind, id: string): Promise<StoredRecord | null> {
   if (kind === 'PRICE') return findRecord('EXPENSE', id)
   if (kind === 'PAYMENT') return findPayment(id)
+  if (kind === 'PAY_SETUP') return findRecord('PAYSLIP', id)
   if (kind === 'JOB') {
     const job = await prisma.job.findUnique({ where: { id } })
     return job && { id, parentId: job.userId, isTrashed: false, values: snapshot(kind, { ...job }) }
@@ -90,6 +92,7 @@ async function findRecord(kind: AgentChangeKind, id: string): Promise<StoredReco
     : kind === 'SAVINGS' ? await prisma.savingsEntry.findFirst({ where, include })
     : kind === 'PAYSLIP' ? await prisma.monthlyIncomeOverride.findFirst({ where })
     : kind === 'SALARY' ? await prisma.salaryRecord.findFirst({ where })
+    : kind === 'TAX_CARD' ? await prisma.taxCardSettings.findFirst({ where })
     : await prisma.bonus.findFirst({ where })
   if (!row) return null
   return {
@@ -127,6 +130,8 @@ async function writeRecord(tx: PrismaTx, kind: AgentChangeKind, id: string, data
     case 'PAYSLIP': return tx.monthlyIncomeOverride.update({ where, data })
     case 'SALARY': return tx.salaryRecord.update({ where, data })
     case 'BONUS': return tx.bonus.update({ where, data })
+    case 'TAX_CARD': return tx.taxCardSettings.update({ where, data })
+    case 'PAY_SETUP': return // see undoPayChange
     case 'JOB': return tx.job.update({ where, data })
     case 'INCOME_SHARE': return tx.householdIncomeAllocation.update({ where, data })
     case 'PAYMENT': return // see restoreValues
@@ -148,8 +153,7 @@ async function restoreValues(tx: PrismaTx, kind: AgentChangeKind, id: string, va
     return
   }
   const { customSplits, ...fields } = values
-  if ('payslipLines' in fields) fields.payslipLines = json(fields.payslipLines)
-  if ('payParts' in fields) fields.payParts = json(fields.payParts)
+  for (const field of ['payslipLines', 'payParts', 'bruttoItems', 'benefitItems', 'netItems']) if (field in fields) fields[field] = json(fields[field])
   await writeRecord(tx, kind, id, fields)
   const splits = (customSplits ?? []) as { userId: string; pct: number }[]
   if (kind === 'EXPENSE') {
@@ -166,8 +170,10 @@ async function restoreValues(tx: PrismaTx, kind: AgentChangeKind, id: string, va
  * name, so it is deleted, with the income an agent added to it and that was undone before.
  */
 async function removeAddedJob(tx: PrismaTx, jobId: string, userId: string) {
-  const undone = await tx.agentChange.findMany({ where: { userId, parentId: jobId, action: 'ADD', status: 'UNDONE' }, select: { recordId: true } })
-  const own = { jobId, deletedAt: { not: null }, id: { in: undone.map((c) => c.recordId!) } }
+  const undone = await tx.agentChange.findMany({ where: { userId, parentId: jobId, status: 'UNDONE' } })
+  const added = undone.flatMap((c) => (isPayChange(c.kind) ? payRecordsOf(c.after as Snapshot | null).map((r) => r.id!) : c.action === 'ADD' ? [c.recordId!] : []))
+  const own = { jobId, deletedAt: { not: null }, id: { in: added } }
+  await tx.taxCardSettings.deleteMany({ where: own })
   await tx.monthlyIncomeOverride.deleteMany({ where: own })
   await tx.salaryRecord.deleteMany({ where: own })
   await tx.bonus.deleteMany({ where: own })
@@ -212,6 +218,8 @@ async function payableBudgetYear(id: string, userId: string) {
   return year
 }
 
+const NO_RECORDS: never[] = []
+
 /** A job that is prepared but not saved, so that its income can be prepared in the same list. */
 async function preparedJob(userId: string, changeId: string) {
   const change = await prisma.agentChange.findFirst({ where: { id: changeId, userId, kind: 'JOB', action: 'ADD', status: 'PREPARED', expiresAt: { gt: new Date() } } })
@@ -220,7 +228,7 @@ async function preparedJob(userId: string, changeId: string) {
   return {
     id: change.id, userId, name: name!, employer, country: country!, startDate: new Date(startDate!), endDate: endDate ? new Date(endDate) : null,
     createdAt: change.createdAt, updatedAt: change.createdAt,
-    salaryRecords: [], overrides: [], bonuses: [], taxCardSettings: [],
+    salaryRecords: NO_RECORDS, overrides: [], bonuses: [], taxCardSettings: [],
   }
 }
 
@@ -240,6 +248,19 @@ function usualPay(job: Job, year: number, month: number, exceptSalaryId?: string
   const salaryRecords = job.salaryRecords.filter((r) => r.id !== exceptSalaryId)
   const { gross, net } = salaryForMonth({ ...job, overrides: [], salaryRecords }, year, month)
   return { gross: gross.toNumber(), net: net.toNumber() }
+}
+
+/** The pay is split into parts, and pension may not be calculated from all of them, so they never just disappear. */
+function payPartsFor(given: PayPart[] | undefined, gross: number, current: { grossAmount: Decimal; payParts?: unknown } | null | undefined): PayPart[] | null {
+  const now = (current?.payParts ?? null) as PayPart[] | null
+  if (given === undefined && now?.length) {
+    if (Number(current!.grossAmount) === gross) return now
+    const list = now.map((p) => `${p.label} ${p.amount.toFixed(2)}${p.pensionable ? '' : ' (without pension)'}`).join(', ')
+    return fail(400, `The current pay is split into ${list}. Pass payParts that add up to ${gross.toFixed(2)}, or an empty list if it is no longer split. Ask the user when the document does not show them.`, 'PAY_PARTS_NEEDED')
+  }
+  const parts = given?.length ? given.map(({ label, amount, pensionable }) => ({ label, amount, pensionable })) : null
+  const mismatch = payPartsMismatch(gross, parts)
+  return mismatch ? fail(400, mismatch, 'PAY_PARTS_MISMATCH') : parts
 }
 
 const inactiveJobWarning = (job: Job, year: number, month: number) =>
@@ -362,32 +383,147 @@ async function preparePayslip(input: Input<'PAYSLIP'>, userId: string): Promise<
 
   const existing = job.overrides.find((o) => o.year === year && o.month === month)
   const net = netFromLines(grossAmount, payslipLines)
+  let payParts = payPartsFor(input.payParts, grossAmount, existing)
+  if (!payParts && input.useAsSalary) payParts = payPartsFor(input.payParts, grossAmount, salaryRecordForMonth<Job['salaryRecords'][number]>(job.salaryRecords, year, month))
+  const samePay = existing && Number(existing.grossAmount) === grossAmount
+  const pensionEmployerMonthly = input.pensionEmployer ?? (samePay ? toNum(existing.pensionEmployerMonthly ?? new Decimal(0)) : 0)
   const after = snapshot(kind, {
-    ...existing, year, month, grossAmount, netAmount: net, payParts: null, payslipLines, pensionEmployerMonthly: null, deductionsSource: 'MANUAL',
+    ...existing, year, month, grossAmount, netAmount: net, payParts, payslipLines, pensionEmployerMonthly: pensionEmployerMonthly || null, deductionsSource: 'MANUAL',
     ...(note !== undefined && { note }),
   })
 
   const usual = usualPay(job, year, month)
   const now = new Date()
   const monthsAhead = (year - now.getFullYear()) * 12 + month - (now.getMonth() + 1)
-  return {
+  const prepared: Prepared = {
     kind,
     action: existing ? 'UPDATE' : 'ADD',
     parentId: job.id,
     context: job.name,
     recordId: existing?.id ?? null,
-    body: withoutUndefined({ year, month, grossAmount, netAmount: net, note, payslipLines }),
+    body: {
+      payslip: withoutUndefined({ year, month, grossAmount, netAmount: net, note: note === undefined ? existing?.note : note, payslipLines, payParts }),
+      pensionEmployerMonthly: pensionEmployerMonthly || null,
+    },
     before: existing ? snapshot(kind, { ...existing }) : null,
     after,
     warnings: [
       reimbursementNote(input.reimbursements),
       existing && 'That month already has a payslip, which will be replaced.',
+      existing?.pensionEmployerMonthly && !pensionEmployerMonthly && "The payslip that is replaced has the employer's pension, and this one doesn't. Pass pensionEmployer when it is printed.",
       unusualPayWarning('Gross', grossAmount, usual.gross),
       unusualPayWarning('Net', net, usual.net),
       job.country === 'DK' && amBidragWarning(grossAmount, payslipLines),
       inactiveJobWarning(job, year, month),
       (monthsAhead > 1 || monthsAhead < -12) && `The payslip is for ${year}-${String(month).padStart(2, '0')}. Check that the period was read correctly.`,
     ],
+  }
+  return input.taxCard || input.useAsSalary ? preparePaySetup(input, job, prepared, userId) : prepared
+}
+
+/** The same payslip, also as the tax card, the salary or both. */
+async function preparePaySetup(input: Input<'PAYSLIP'>, job: Job, payslip: Prepared, userId: string): Promise<Prepared> {
+  const { year, month, grossAmount, useAsSalary = false } = input
+  const { payslip: pay, ...body } = payslip.body as { payslip: { payParts: PayPart[] | null }; pensionEmployerMonthly: number | null }
+  const warnings = [...payslip.warnings]
+  let taxCard: Record<string, unknown> | undefined
+  if (input.taxCard) {
+    if (job.country !== 'DK') return fail(400, 'Only a Danish job has a tax card')
+    const current = pickTaxCardAt<Job['taxCardSettings'][number]>(job.taxCardSettings, monthStartUTC(year, month))
+    const rate = input.taxCard.taxRate ?? (current ? toNum(current.traekprocent) : undefined)
+    const deduction = input.taxCard.monthlyDeduction ?? (current ? toNum(current.personfradragMonthly) : undefined)
+    if (rate === undefined || deduction === undefined) return fail(400, 'This job has no tax card yet: pass taxRate and monthlyDeduction. Ask the user when they are not on the payslip.')
+    const derived = taxCardFromPayslip(grossAmount, pay.payParts, input.lines, body.pensionEmployerMonthly ?? undefined)
+    taxCard = { traekprocent: rate, personfradragMonthly: deduction, ...derived }
+    warnings.push(
+      (input.taxCard.taxRate === undefined || input.taxCard.monthlyDeduction === undefined) && 'The tax rate or the monthly deduction was not given, and is kept from the current tax card.',
+      ...taxCardWarnings(rate, deduction), pensionPctWarning(derived.pensionEmployeePct, derived.pensionEmployerPct),
+    )
+  }
+  const change: PayChange = { kind: 'PAY_SETUP', action: payslip.action, recordId: payslip.recordId, body: { ...body, payslip: pay, taxCard, useAsSalary } }
+  const result = await previewPayChange(job, unsavedJob(job), change, userId)
+  const from = monthStartUTC(year, month).toISOString()
+  const salary = result.after.find((r) => r.kind === 'SALARY' && String(r.values.effectiveFrom) >= from)
+  const net = Number(payslip.after!.netAmount)
+  warnings.push(
+    useAsSalary && taxCard && salary && Math.abs(Number(salary.values.netAmount) - net) > 1
+      && `The payslip's net is ${net.toFixed(2)}, but with this tax card Budgeteer calculates ${Number(salary.values.netAmount).toFixed(2)} for the months after it. Check the tax rate, the monthly deduction and what pension is calculated from.`,
+    useAsSalary && !taxCard && job.country === 'DK' && "The salary keeps this payslip's net, so it won't follow a new tax card. Pass taxCard as well to have it calculated.",
+    ...payEffectWarnings(job, result, from),
+  )
+  return { ...payslip, ...change, body: change.body as Record<string, unknown>, before: { year, month, records: result.before }, after: { year, month, records: result.after }, warnings }
+}
+
+/** The job when it is only prepared, so that a preview can add it. */
+const unsavedJob = (job: Job) => {
+  if (job.salaryRecords !== NO_RECORDS) return null
+  const { id, userId, name, employer, country, startDate, endDate } = job
+  return { id, userId, name, employer, country, startDate, endDate }
+}
+
+function payEffectWarnings(job: Job, { after, before }: { before: PayRecord[]; after: PayRecord[] }, from: string): Prepared['warnings'] {
+  const now = new Date()
+  const { year, month } = yearMonthOfStoredDate(new Date(from))
+  const salaries = [...before, ...after].some((r) => r.kind === 'SALARY')
+  const current = salaryRecordForMonth<Job['salaryRecords'][number]>(job.salaryRecords, year, month)
+  return [
+    ...after.filter((r) => r.kind === 'SALARY').map((r) => {
+      const was = (before.find((b) => b.id === r.id)?.values ?? r.replaces)
+      return was && unusualPayWarning('Net', Number(r.values.netAmount), Number(was.netAmount))
+    }),
+    salaries && monthStartUTC(year, month) < monthStartUTC(now.getFullYear(), now.getMonth() + 1) && 'This starts in a month that has passed, so the income of those months changes too.',
+    !salaries && current?.deductionsSource === 'MANUAL' && 'The net of the current salary was typed or comes from a payslip, so the tax card does not change it. To have it calculated, save this first and then prepare the salary again without a net amount or lines.',
+    inactiveJobWarning(job, year, month),
+  ]
+}
+
+async function prepareTaxCard({ kind, id, jobId, ...input }: Input<'TAX_CARD'>, userId: string): Promise<Prepared> {
+  const given = id ? await findRecord(kind, id) : null
+  if (id && (!given || given.isTrashed)) return fail(404, 'Tax card not found')
+  const job = await ownJob(userId, given?.parentId ?? jobId)
+  if (job.country !== 'DK') return fail(400, 'Only a Danish job has a tax card. For another country, prepare the salary with its net amount.')
+  const cards: Job['taxCardSettings'][number][] = job.taxCardSettings
+  const fields = withoutUndefined(toTaxCardFields(input)) as { effectiveFrom?: string; traekprocent?: number; personfradragMonthly?: number }
+
+  const warnings: Prepared['warnings'] = []
+  let recordId = id ?? null
+  let body: Record<string, unknown> = fields
+  if (id) {
+    if (Object.keys(fields).length === 0) return fail(400, 'Pass at least one field to change')
+  } else {
+    const needed = Object.entries({ effectiveFrom: input.effectiveFrom, taxRate: input.taxRate, monthlyDeduction: input.monthlyDeduction }).filter(([, v]) => v === undefined).map(([k]) => k)
+    if (needed.length > 0) return fail(400, `A new tax card also needs: ${needed.join(', ')}. Ask the user when they are not in the document.`)
+    const from = new Date(input.effectiveFrom!)
+    const sameDay = cards.find((c) => c.effectiveFrom.getTime() === from.getTime())
+    if (sameDay) {
+      recordId = sameDay.id
+      warnings.push('A tax card already starts on that date, and will be changed.')
+    } else {
+      const previous = pickTaxCardAt(cards, from)
+      if (previous) {
+        const { effectiveFrom: _from, traekprocent: _rate, personfradragMonthly: _deduction, ...rest } = snapshot(kind, { ...previous })
+        const numbers = ['pensionEmployeePct', 'pensionEmployerPct', 'atpAmount']
+        body = { ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null).map(([k, v]) => [k, numbers.includes(k) ? Number(v) : v])), ...fields }
+        warnings.push(`Pension, ATP, benefits, fixed deductions and municipality are copied from the tax card of ${previous.effectiveFrom.toISOString().slice(0, 10)}, except those you passed. Ask the user whether they still apply.`)
+      }
+    }
+  }
+  const sameDate = fields.effectiveFrom && cards.find((c) => c.id !== recordId && c.effectiveFrom.getTime() === new Date(fields.effectiveFrom!).getTime())
+  if (sameDate) return fail(409, `Another tax card already starts on that date (id ${sameDate.id}).`)
+
+  return payChange(job, { kind, action: recordId ? 'UPDATE' : 'ADD', recordId, body }, userId, [...warnings, ...taxCardWarnings(fields.traekprocent ?? 38, fields.personfradragMonthly ?? 0)])
+}
+
+/** A change to a tax card, with everything it does to the job's pay. */
+async function payChange(job: Job, change: PayChange, userId: string, warnings: Prepared['warnings']): Promise<Prepared> {
+  const { before, after } = await previewPayChange(job, unsavedJob(job), change, userId)
+  const card = [...after, ...before].find((r) => r.kind === 'TAX_CARD')
+  if (!card) return fail(400, 'Nothing would change: Budgeteer already has these values', 'NO_CHANGE')
+  const { effectiveFrom } = card.values
+  return {
+    ...change, parentId: job.id, context: job.name, body: change.body as Record<string, unknown> | null,
+    before: { effectiveFrom, records: before }, after: { effectiveFrom, records: after },
+    warnings: [...warnings, ...payEffectWarnings(job, { before, after }, String(effectiveFrom))],
   }
 }
 
@@ -404,9 +540,9 @@ async function prepareSalary(input: Input<'SALARY'>, userId: string): Promise<Pr
     if (mismatch) return fail(400, mismatch, 'PAYSLIP_MISMATCH')
   }
   const existing = job.salaryRecords.find((r) => r.effectiveFrom.getTime() === from.getTime())
-  // Saving keeps the parts of the pay while the gross stays the same
-  const payParts = existing && Number(existing.grossAmount) === grossAmount ? existing.payParts as PayPart[] | null : null
-  const resolved = await resolveDeductions(job.id, job.country, grossAmount, from, payslipLines, payParts)
+  const payParts = payPartsFor(input.payParts, grossAmount, existing ?? salaryRecordForMonth<Job['salaryRecords'][number]>(job.salaryRecords, year, month))
+  if (input.pensionEmployer !== undefined && !payslipLines) return fail(400, "Pass pensionEmployer only together with lines. Without them the employer's pension is calculated from the tax card.")
+  const resolved = await resolveDeductions(job.id, job.country, grossAmount, from, payslipLines, payParts, input.pensionEmployer)
   const net = resolved.netAmount?.toNumber() ?? input.netAmount
   if (net === undefined) return fail(400, 'Pass netAmount: this job has no Danish tax card in effect on that date to calculate it from')
   if (net <= 0) return fail(400, 'The net amount must be more than 0')
@@ -425,7 +561,7 @@ async function prepareSalary(input: Input<'SALARY'>, userId: string): Promise<Pr
     parentId: job.id,
     context: job.name,
     recordId: existing?.id ?? null,
-    body: withoutUndefined({ effectiveFrom, grossAmount, netAmount: net, currencyCode, payslipLines }),
+    body: withoutUndefined({ effectiveFrom, grossAmount, netAmount: net, currencyCode, payslipLines, payParts, pensionEmployerMonthly: input.pensionEmployer }),
     before: existing ? snapshot(kind, { ...existing }) : null,
     after,
     warnings: [
@@ -567,6 +703,7 @@ async function preparePayment({ kind, paymentId, status }: Input<'PAYMENT'>, use
 async function prepareRemoval({ record: kind, id }: Input<'REMOVAL'>, userId: string): Promise<Prepared> {
   const existing = await findRecord(kind, id)
   if (!existing || existing.isTrashed) return fail(404, 'Record not found')
+  if (kind === 'TAX_CARD') return payChange(await ownJob(userId, existing.parentId), { kind, action: 'DELETE', recordId: id, body: null }, userId, [])
   const context = isEntry(kind) ? (await editableBudgetYear(existing.parentId, userId)).context : (await ownJob(userId, existing.parentId)).name
   return { kind, action: 'DELETE', parentId: existing.parentId, context, recordId: id, body: null, before: existing.values, after: null, warnings: [] }
 }
@@ -577,6 +714,7 @@ function prepare(input: Prepare, userId: string): Promise<Prepared> {
     case 'SAVINGS': return prepareEntry(input, userId)
     case 'PAYSLIP': return preparePayslip(input, userId)
     case 'SALARY': return prepareSalary(input, userId)
+    case 'TAX_CARD': return prepareTaxCard(input, userId)
     case 'BONUS': return prepareBonus(input, userId)
     case 'JOB': return prepareJob(input, userId)
     case 'INCOME_SHARE': return prepareIncomeShare(input, userId)
@@ -588,10 +726,10 @@ function prepare(input: Prepare, userId: string): Promise<Prepared> {
 
 // ── Saving ────────────────────────────────────────────────────────────────────
 
-const COLLECTION: Record<Exclude<AgentChangeKind, 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'PRICE'>, string> = { EXPENSE: 'expenses', SAVINGS: 'savings', PAYSLIP: 'overrides', SALARY: 'salary', BONUS: 'bonuses' }
+const COLLECTION: Record<Exclude<AgentChangeKind, 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'PRICE' | 'TAX_CARD' | 'PAY_SETUP'>, string> = { EXPENSE: 'expenses', SAVINGS: 'savings', PAYSLIP: 'overrides', SALARY: 'salary', BONUS: 'bonuses' }
 
 /** The app's own route that makes the change. */
-function saveRequest(change: AgentChange): { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string } {
+function saveRequest(change: AgentChange & { kind: Exclude<AgentChangeKind, 'TAX_CARD' | 'PAY_SETUP'> }): { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string } {
   const after = change.after as Snapshot
   if (change.kind === 'JOB') {
     const url = `/users/${change.parentId}/jobs`
@@ -603,8 +741,30 @@ function saveRequest(change: AgentChange): { method: 'POST' | 'PUT' | 'PATCH' | 
   const collection = `/${isEntry(change.kind) ? 'budget-years' : 'jobs'}/${change.parentId}/${COLLECTION[change.kind]}`
   if (change.action === 'DELETE') return { method: 'DELETE', url: `${collection}/${change.recordId}` }
   // A month's payslip is added and replaced by the same request
-  if (change.action === 'ADD' || change.kind === 'PAYSLIP') return { method: 'POST', url: collection }
+  if (change.kind === 'PAYSLIP') return { method: 'POST', url: `/jobs/${change.parentId}/payslips` }
+  if (change.action === 'ADD') return { method: 'POST', url: collection }
   return { method: 'PUT', url: `${collection}/${change.recordId}` }
+}
+
+const CHANGED_SINCE = 'This was changed in Budgeteer after the change was prepared. Prepare it again and show the user the new values.'
+
+/** Whether a net that follows the tax card is still the one the user was shown. */
+async function hasSameNet(change: AgentChange): Promise<boolean> {
+  const after = change.after as Snapshot | null
+  const body = change.body as { payslipLines?: unknown; netAmount?: number | null } | null
+  if (!after || change.action === 'DELETE') return true
+  const shown = after.deductionsSource === 'CALCULATED' ? Number(after.netAmount) : null
+  const job = () => prisma.job.findUniqueOrThrow({ where: { id: change.parentId }, include: JOB_INCOME_INCLUDE })
+  if (change.kind === 'SALARY' && !body?.payslipLines) {
+    const { netAmount } = await resolveDeductions(change.parentId, (await job()).country, Number(after.grossAmount), new Date(after.effectiveFrom as string), undefined, after.payParts as PayPart[] | null)
+    return (netAmount?.toNumber() ?? null) === shown
+  }
+  if (change.kind === 'BONUS' && shown !== null) {
+    const { country, taxCardSettings } = await job()
+    const net = bonusNetFromTaxCard(country, taxCardSettings, Number(after.grossAmount), new Date(after.paymentDate as string), after.includePension === true)
+    return net === null || net.toNumber() === shown
+  }
+  return true
 }
 
 /** Refuses when the record is no longer what the user was shown. */
@@ -626,7 +786,7 @@ async function assertUnchanged(change: AgentChange) {
       : 0
     unchanged = added === 0
   }
-  if (!unchanged) fail(409, 'This was changed in Budgeteer after the change was prepared. Prepare it again and show the user the new values.', 'CHANGED_SINCE')
+  if (!unchanged || !await hasSameNet(change)) fail(409, CHANGED_SINCE, 'CHANGED_SINCE')
 }
 
 /** Income of a job from the same list belongs to the saved job, not to the change that added it. */
@@ -636,6 +796,22 @@ async function withSavedJob(change: AgentChange): Promise<AgentChange> {
   if (!added) return change
   if (added.status !== 'SAVED' || !added.recordId) return fail(409, `Save the new job "${added.title}" first.`, 'JOB_NOT_SAVED')
   return prisma.agentChange.update({ where: { id: change.id }, data: { parentId: added.recordId } })
+}
+
+/** Makes the change in one transaction, which is only kept when it does what the user was shown. */
+async function savePayChange(change: AgentChange & { kind: 'TAX_CARD' | 'PAY_SETUP' }): Promise<AgentChange> {
+  const { id, userId, parentId } = change
+  const job = await ownJob(userId, parentId)
+  const [before, after] = [change.before, change.after] as Snapshot[]
+  if (change.recordId) {
+    const record = await findRecord(change.kind, change.recordId)
+    if (!record || record.isTrashed) return fail(409, CHANGED_SINCE, 'CHANGED_SINCE')
+  }
+  return prisma.$transaction(async (tx) => {
+    const result = await applyPayChange(tx, job, change, userId)
+    if (!samePayRecords(payRecordsOf(before), result.before) || !samePayRecords(payRecordsOf(after), result.after)) fail(409, CHANGED_SINCE, 'CHANGED_SINCE')
+    return tx.agentChange.update({ where: { id }, data: { recordId: result.recordId, after: json({ ...after, records: result.after, state: result.state }) } })
+  })
 }
 
 async function saveChange(fastify: FastifyInstance, request: FastifyRequest, id: string): Promise<AgentChange> {
@@ -653,9 +829,10 @@ async function saveChange(fastify: FastifyInstance, request: FastifyRequest, id:
   let lineIds: string[]
   try {
     change = await withSavedJob(change)
+    if (isPayChange(change.kind)) return await savePayChange({ ...change, kind: change.kind })
     await assertUnchanged(change)
     const response = await fastify.inject({
-      ...saveRequest(change),
+      ...saveRequest(change as Parameters<typeof saveRequest>[0]),
       headers: { authorization: request.headers.authorization!, [APPLY_HEADER]: APPLY_KEY },
       remoteAddress: request.ip,
       ...(change.body !== null && { payload: change.body as object }),
@@ -685,6 +862,24 @@ async function saveChange(fastify: FastifyInstance, request: FastifyRequest, id:
 
 // ── Undoing ───────────────────────────────────────────────────────────────────
 
+const CHANGED_AGAIN = 'This was changed again afterwards, so it can no longer be undone here. Edit it in the app instead.'
+
+async function undoPay({ id, userId, parentId, before, after }: AgentChange): Promise<AgentChange> {
+  const [was, now] = [payRecordsOf(before as Snapshot), payRecordsOf(after as Snapshot)]
+  const records = [...now, ...was.filter((r) => !now.some((n) => n.id === r.id)).map((r) => ({ ...r, isGone: true }))]
+  for (const { kind, id: recordId, values, ...rest } of records) {
+    const current = await findRecord(kind, recordId!)
+    if (!current || current.isTrashed !== 'isGone' in rest || !isSameRecord(values, current.values)) return fail(409, CHANGED_AGAIN, 'CHANGED_SINCE')
+  }
+  const job = await ownJob(userId, parentId)
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.agentChange.updateMany({ where: { id, status: 'SAVED' }, data: { status: 'UNDONE', undoneAt: new Date() } })
+    if (count === 0) fail(409, 'This change was already undone')
+    await undoPayChange(tx, job, { before: was, after: now, state: String((after as Snapshot).state) }, userId, { restore: restoreValues, write: writeRecord })
+    return tx.agentChange.findUniqueOrThrow({ where: { id } })
+  })
+}
+
 async function undoChange(id: string, userId: string, log: FastifyInstance['log']): Promise<AgentChange> {
   const change = await prisma.agentChange.findFirst({ where: { id, userId, status: { not: 'PREPARED' } } })
   if (!change?.recordId) return fail(404, 'Change not found')
@@ -693,10 +888,11 @@ async function undoChange(id: string, userId: string, log: FastifyInstance['log'
   if (isEntry(kind) || kind === 'PRICE') await editableBudgetYear(parentId, userId)
   else if (kind === 'PAYMENT') await payableBudgetYear(parentId, userId)
   else await ownJob(userId, kind === 'JOB' ? recordId : parentId)
+  if (isPayChange(kind)) return undoPay(change)
 
   const current = await findRecord(kind, recordId)
   const untouched = kind === 'PRICE' ? sameLines(linesOf(change.after), await priceLinesNow(linesOf(change.after))) : current && (action === 'DELETE' ? current.isTrashed : !current.isTrashed && isSameRecord(change.after as Snapshot, current.values))
-  if (!untouched) return fail(409, 'This was changed again afterwards, so it can no longer be undone here. Edit it in the app instead.', 'CHANGED_SINCE')
+  if (!untouched) return fail(409, CHANGED_AGAIN, 'CHANGED_SINCE')
 
   const undone = await prisma.$transaction(async (tx) => {
     const { count } = await tx.agentChange.updateMany({ where: { id, status: 'SAVED' }, data: { status: 'UNDONE', undoneAt: new Date() } })

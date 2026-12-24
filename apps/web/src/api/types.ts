@@ -170,7 +170,7 @@ export interface CreatedApiToken extends ApiToken {
 /** GET /users/me/agent-changes: a change saved with one of the user's access tokens */
 export interface AgentChange {
   id: string
-  kind: 'EXPENSE' | 'SAVINGS' | 'PAYSLIP' | 'SALARY' | 'BONUS' | 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'PRICE'
+  kind: 'EXPENSE' | 'SAVINGS' | 'PAYSLIP' | 'SALARY' | 'BONUS' | 'JOB' | 'INCOME_SHARE' | 'PAYMENT' | 'PRICE' | 'TAX_CARD' | 'PAY_SETUP'
   action: 'ADD' | 'UPDATE' | 'DELETE'
   title: string
   /** The household and budget year, or the job */
