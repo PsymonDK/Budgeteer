@@ -41,6 +41,7 @@ const DEFAULT_RECEIPT_SUBCATEGORIES: Record<string, string[]> = {
     'Candy',
     'Drinks',
     'Soda',
+    'Bottle deposit',
     'Coffee & Tea',
     'Breakfast',
     'Baby food',

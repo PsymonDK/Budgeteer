@@ -69,6 +69,16 @@ describe('suggestCategory', () => {
 describe('classifierTermCandidates', () => {
   const config = fallbackReceiptClassifierConfig()
 
+  it('learns an ignored line as a whole, not its words', () => {
+    const { lowValue } = classifierTermCandidates([{ originalText: 'ARLA MÆLK GRATIS 0,01', normalizedLabel: 'arla mælk gratis', isIgnored: true }], config)
+    expect([...lowValue]).toEqual(['arla mælk gratis'])
+  })
+
+  it('never learns a product name as noise', () => {
+    const { noise } = classifierTermCandidates([{ originalText: 'YOGHURT JORDBÆR X7A 20,00', normalizedLabel: 'yoghurt' }], config)
+    expect([...noise]).toEqual(['x7a'])
+  })
+
   it('learns noise from a trimmed label', () => {
     const { noise } = classifierTermCandidates([{ originalText: 'KAFFE ØKO X7A 49,95', normalizedLabel: 'kaffe øko' }], config)
     expect([...noise]).toEqual(['x7a'])

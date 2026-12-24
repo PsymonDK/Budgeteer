@@ -18,6 +18,12 @@ describe('isTotalMismatch', () => {
     expect(isTotalMismatch(d('37.95'), d('37.95'))).toBe(false)
   })
 
+  it('allows for Danish cash rounding, but not in other currencies', () => {
+    expect(isTotalMismatch(d('175.24'), d('175.00'), 'DKK')).toBe(false)
+    expect(isTotalMismatch(d('175.30'), d('175.00'), 'DKK')).toBe(true)
+    expect(isTotalMismatch(d('175.24'), d('175.00'), 'EUR')).toBe(true)
+  })
+
   it('does not flag receipts without a printed total', () => {
     expect(isTotalMismatch(d('37.95'), null)).toBe(false)
   })

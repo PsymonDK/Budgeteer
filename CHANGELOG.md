@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Read a receipt again (#341)** — **Read again** on a draft reads it with the current version and replaces its details and lines, so receipts added before this improvement can benefit from it. Confirmed receipts are not changed.
+- **E-receipts as PDF (#341)** — a PDF that already contains its text is read directly instead of as a picture, which is quicker and makes no reading mistakes.
+- **Money back on receipts (#341)** — bottle returns, refunds and discounts on the whole receipt are kept as negative lines, so the lines add up to the total. Bottle deposits have their own subcategory, **Bottle deposit**.
+
+### Changed
+- **Products are matched by what they are (#341)** — a Danish product name says what it is in its last part, so jam made of strawberries is no longer a vegetable, apple juice is a drink and cod fillet is fish. Budgeteer knows about 1,600 product words and brands. A learned product only counts for another when the names really match, not when they share a word or most letters.
+- **Unknown products are marked for review (#341)** — in a supermarket they were filed quietly under Groceries. They still are, but now say they need a look.
+- **The review screen (#341)** — one **Save** saves the details and all lines, choosing a category clears the review mark, the warning says how much the lines are off by and follows your edits, and the text read from the receipt is shown under a line that was put together from several. The confidence column and the field for new subcategories on every line are gone; choose **New subcategory…** in the list instead.
+- **Shops have one name (#341)** — a known chain is called the same whatever the branch, so what you teach in one is used in all.
+
+### Fixed
+- **Photos of receipts (#341)** — the photo is straightened, cropped to the paper and evenly lit before it is read. Several pages or uploads at once no longer run into the time limit.
+- **Lines that were wrong or missing (#341)** — discounts under a quantity line, prices followed by a VAT letter (Lidl), item numbers in names, and quantities above or below the product. Points, savings and VAT lines after the total are no longer purchases, and "Bonus i alt" or "Rabat i alt" is no longer the total.
+- **What a receipt teaches (#341)** — a renamed product is recognized next time, a category corrected after confirming is remembered, and ignoring a line no longer hides other products that share a word with it.
+
 ## [0.65.0] - 2026-12-24 — Net pay as on the payslip
 
 ### Added

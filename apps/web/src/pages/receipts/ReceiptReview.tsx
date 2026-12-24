@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { TriangleAlert, Check, Trash } from 'lucide-react'
+import { TriangleAlert, Check, RefreshCw, Trash } from 'lucide-react'
 import { useCategories, useCurrencies, useHouseholdAccounts, usePersonalAccounts } from '../../api/queries'
 import { useBaseCurrency, useFmt } from '../../hooks/useFmt'
 import { dangerBtn, primaryBtn, secondaryBtn } from '../../lib/styles'
@@ -34,6 +34,7 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
   const { data: householdAccounts = [] } = useHouseholdAccounts(householdId)
   const accountOptions = [...personalAccounts, ...householdAccounts].filter((a) => a.isActive || a.id === receipt.accountId)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [confirmingReread, setConfirmingReread] = useState(false)
   const { data: currencies = [] } = useCurrencies()
 
   const currencyOptions = useMemo(
@@ -46,6 +47,11 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
     .filter((item) => !lineDrafts[item.id]?.isIgnored)
     .reduce((sum, item) => sum + (parseFloat(lineDrafts[item.id]?.amount ?? item.amount) || 0), 0),
   [receipt, lineDrafts])
+
+  // While editing, the warning follows the edits; otherwise it is the server's
+  const printedTotal = parseFloat(headerDraft.printedTotal)
+  const edited = itemsTotal.toFixed(2) !== Number(receipt.totalAmount ?? 0).toFixed(2) || headerDraft.printedTotal !== (receipt.printedTotal ?? '')
+  const showsMismatch = !Number.isNaN(printedTotal) && (edited ? Math.abs(itemsTotal - printedTotal) > (receipt.currencyCode === 'DKK' ? 0.255 : 0.015) : receipt.totalMismatch)
 
   const reviewItems = useMemo(
     () => receipt.lineItems.filter((item) => draftNeedsReview(lineDrafts[item.id] ?? lineToDraft(item))),
@@ -73,12 +79,18 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => editor.saveHeaderMutation.mutate()}
-              disabled={editor.saveHeaderMutation.isPending}
+              onClick={() => editor.saveMutation.mutate()}
+              disabled={editor.saveMutation.isPending}
               className={secondaryBtn}
             >
-              {editor.saveHeaderMutation.isPending ? 'Saving...' : 'Save details'}
+              {editor.saveMutation.isPending ? 'Saving...' : 'Save'}
             </button>
+            {receipt.status !== 'CONFIRMED' && (receipt.hasSourceFile || receipt.rawText) && (
+              <button type="button" onClick={() => setConfirmingReread(true)} disabled={editor.rereadMutation.isPending} className={`${secondaryBtn} flex items-center gap-2`}>
+                <RefreshCw size={16} />
+                {editor.rereadMutation.isPending ? 'Reading...' : 'Read again'}
+              </button>
+            )}
             {receipt.status !== 'CONFIRMED' && (
               <button onClick={() => editor.confirmMutation.mutate()} disabled={editor.confirmMutation.isPending} className={`${primaryBtn} flex items-center gap-2`}>
                 <Check size={16} />
@@ -92,6 +104,19 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
           </div>
         </div>
       </div>
+      {confirmingReread && (
+        <ConfirmDialog
+          title="Read receipt again?"
+          confirmLabel="Read again"
+          confirmClassName={primaryBtn}
+          onClose={() => setConfirmingReread(false)}
+          onConfirm={() => { setConfirmingReread(false); editor.rereadMutation.mutate() }}
+        >
+          <p className="text-sm text-gray-400 mb-6">
+            The details and lines below are replaced with a new reading of the receipt. Changes you made to them, and lines you added, are lost.
+          </p>
+        </ConfirmDialog>
+      )}
       {confirmingDelete && (
         <ConfirmDialog
           title="Delete receipt?"
@@ -106,7 +131,7 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
         </ConfirmDialog>
       )}
 
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] gap-4 p-4 min-w-0">
+      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(260px,340px)_minmax(0,1fr)] gap-4 p-4 min-w-0">
         <ReceiptPreview householdId={householdId} receipt={receipt} />
 
         <div className="min-w-0 space-y-4">
@@ -128,17 +153,17 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
             </div>
           )}
 
-          {receipt.totalMismatch && receipt.printedTotal != null && (
+          {showsMismatch && (
             <p className="flex gap-2 border border-orange-800/60 bg-orange-900/20 rounded-lg px-3 py-2 text-sm text-orange-200">
               <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-              Line items add up to {fmt(receipt.totalAmount ?? '0', receipt.currencyCode)}, the receipt says {fmt(receipt.printedTotal, receipt.currencyCode)} — check for missed or misread lines.
+              Line items add up to {fmt(itemsTotal.toFixed(2), receipt.currencyCode)}, the receipt says {fmt(printedTotal.toFixed(2), receipt.currencyCode)}: {fmt(Math.abs(itemsTotal - printedTotal).toFixed(2), receipt.currencyCode)} too {itemsTotal > printedTotal ? 'much' : 'little'}. Check for missed or misread lines.
             </p>
           )}
 
           <ReceiptHeaderForm
             draft={headerDraft}
             onChange={editor.updateHeaderDraft}
-            onSubmit={() => editor.saveHeaderMutation.mutate()}
+            onSubmit={() => editor.saveMutation.mutate()}
             baseCurrency={baseCurrency}
             currencyOptions={currencyOptions}
             accountOptions={accountOptions}
@@ -157,7 +182,7 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-gray-400">
-              {reviewLineCount === 0 ? 'All detected lines have a category suggestion.' : `${reviewLineCount} ${reviewLineCount === 1 ? 'line needs' : 'lines need'} review.`}
+              {reviewLineCount === 0 ? 'No lines need review.' : `${reviewLineCount} ${reviewLineCount === 1 ? 'line needs' : 'lines need'} review.`}
             </p>
             <label className="flex items-center gap-2 text-sm text-gray-300">
               <input
@@ -177,7 +202,6 @@ export function ReceiptReview({ householdId, receipt, onDeleted }: ReceiptReview
             categories={categories}
             subcategories={subcategories}
             onChange={editor.updateLineDraft}
-            onSave={(itemId) => editor.saveLineMutation.mutate(itemId)}
             newSubcategoryName={editor.newSubcategoryName}
             onNewSubcategoryNameChange={(itemId, name) => editor.setNewSubcategoryName((prev) => ({ ...prev, [itemId]: name }))}
             onAddSubcategory={editor.addSubcategory}

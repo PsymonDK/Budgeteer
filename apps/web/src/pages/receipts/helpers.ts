@@ -89,7 +89,7 @@ export function receiptToHeaderDraft(receipt: Receipt | undefined, baseCurrency:
 }
 
 export function draftNeedsReview(draft: LineDraft): boolean {
-  return draft.confidence === 'LOW' || !draft.categoryId
+  return !draft.isIgnored && (draft.confidence === 'LOW' || !draft.categoryId)
 }
 
 /** Body of PUT /households/:id/receipts/:receiptId. */
