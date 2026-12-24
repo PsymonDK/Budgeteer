@@ -190,7 +190,7 @@ describe('copiedCurrencyFields', () => {
   })
 
   it('leaves base-currency entries unchanged', () => {
-    const fields = copiedCurrencyFields({ ...base, currencyCode: null, rateUsed: null }, new Map())
+    const fields = copiedCurrencyFields({ ...base, amount: new Prisma.Decimal(740), currencyCode: null, rateUsed: null }, new Map())
     expect(fields).toMatchObject({ currencyCode: null, originalAmount: null, rateUsed: null })
     expect(fields.monthlyEquivalent.toString()).toBe('740')
   })

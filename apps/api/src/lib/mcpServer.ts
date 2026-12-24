@@ -64,7 +64,7 @@ const MAKING_CHANGES = `The user can also have you enter things, for example fro
 When the user gives you a month's payslips and bills, or asks what a month still needs:
 1. Call get_month_overview for that month, and list_expenses for how the bills are budgeted.
 2. Read every document and match it to a job, an expense or a savings entry. Prepare only what is missing or different. A manual payment the documents show was paid can be marked with prepare_payment.
-3. An expense's amount is what is budgeted every time it's paid. When a single bill differs, ask whether the budget should change from now on or stay: Budgeteer doesn't store a different amount for one month.
+3. An expense's amount is what is budgeted every time it's paid. When a bill differs, ask whether the new price is for that month only, from that month on, or for the whole year, and whether it should be budgeted at all. Use prepare_price_change for the first two and prepare_expense for the whole year. Savings have one amount for the whole year.
 4. For a job that isn't in Budgeteer, use prepare_job, then pass the id it returns as jobId for its salary, payslip and prepare_income_share. Ask for the first day and the household's share when you don't know them.
 5. Show the list from review_changes in one message, together with: documents that need no change, documents you could not match or read, and what the overview expects but no document covers, such as a job without a payslip or an unpaid bill. Ask once, and save only the numbers the user agrees to.
 
@@ -183,7 +183,7 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
 
   readTool('list_expenses', {
     title: 'Expenses',
-    description: 'Every expense in a budget year: amount and frequency, monthly average, category, account, who pays (SHARED by income, INDIVIDUAL, or CUSTOM split), due day, and monthSchedule, the amount due in each month from January to December.',
+    description: 'Every expense in a budget year: amount and frequency, monthly average, category, account, who pays (SHARED by income, INDIVIDUAL, or CUSTOM split), due day, and monthSchedule, the amount due in each month from January to December. An expense whose price changed is several lines with the same priceGroupId, each with the months it counts in (startMonth, endMonth).',
     inputSchema: z.object({ householdId, budgetYearId }),
   }, async (args) => read(`/budget-years/${await resolveBudgetYear(args.budgetYearId, args.householdId)}/expenses`))
 
@@ -327,10 +327,17 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
 
     tool('prepare_expense', {
       title: 'Prepare a new or changed expense',
-      description: `A recurring expense in the budget, new or changed. ${NOT_SAVED} Budgeteer plans a year of payments; it is not a list of single purchases.`,
+      description: `A recurring expense in the budget, new or changed. A changed amount applies to every month the expense counts; for a price from a month on or for one month, use prepare_price_change. ${NOT_SAVED} Budgeteer plans a year of payments; it is not a list of single purchases.`,
       inputSchema: CHANGE_INPUTS.EXPENSE.extend({ householdId }),
       annotations,
     }, async (args) => prepare({ ...await inBudgetYear(args), kind: 'EXPENSE' }))
+
+    tool('prepare_price_change', {
+      title: 'Prepare a new price for an expense',
+      description: `A new price for an existing expense, from a month on or for one month only. The old price stays visible: the line ends and a new one starts. Next year's budget and forecast use the latest price, without prices for one month. Not for a yearly payment, or for a price that applies all year: use prepare_expense for those. ${NOT_SAVED}`,
+      inputSchema: CHANGE_INPUTS.PRICE,
+      annotations,
+    }, async (args) => prepare({ ...args, kind: 'PRICE' }))
 
     tool('prepare_savings', {
       title: 'Prepare a new or changed savings entry',

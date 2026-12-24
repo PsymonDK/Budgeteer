@@ -8,6 +8,7 @@ import { effectiveCurrentMonth, loadMonthObligations, recalculateTransfer } from
 import { buildTransferBreakdown } from '../lib/transferBreakdown'
 import { paymentsOpen } from '../lib/yearEnd'
 import { calcIncomeForYearDetailed, getIncomeReferenceDate } from '../lib/incomeCalc'
+import { linesForLaterYear } from '../lib/priceLines'
 import { calcProjectedIncome, isFutureYear } from '../lib/projectedYear'
 import { computeIncomeShares } from '../lib/incomeShare'
 
@@ -136,11 +137,18 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
     const targetMonth = shown?.month ?? currentMonth
     const targetYear = shown?.year ?? currentYear
 
-    const [expenses, savings, members] = await Promise.all([
+    const [storedExpenses, savings, members] = await Promise.all([
       prisma.expense.findMany({
         where: { budgetYearId: id },
         select: {
           id: true,
+          amount: true,
+          frequency: true,
+          rateUsed: true,
+          startMonth: true,
+          endMonth: true,
+          priceGroupId: true,
+          isOneMonthPrice: true,
           monthlyEquivalent: true,
           forwardMonthlyEquivalent: true,
           ownership: true,
@@ -166,6 +174,8 @@ export async function budgetTransferRoutes(fastify: FastifyInstance) {
         select: { userId: true, user: { select: { id: true, name: true } } },
       }),
     ])
+
+    const expenses = forYear && forYear > budgetYear.year ? linesForLaterYear(storedExpenses) : storedExpenses
 
     // PAY_NO_PAY: the target month's obligations (paid or not), matching its transfer amount
     const obligation = budgetModel === 'PAY_NO_PAY' ? await loadMonthObligations(id, targetYear, targetMonth) : () => undefined

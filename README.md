@@ -148,7 +148,7 @@ claude mcp add --scope user --transport http budgeteer http://192.168.1.10:7272/
 
 Example: "Here is my December payslip, please enter it" followed by the text or the file. The agent answers with the values it would save and anything that looks odd.
 
-Or do a whole month at once: "Here are my payslips and bills for December, what is missing in Budgeteer?" The agent compares them with what the month expects and shows one numbered list, so you can answer "yes" or "all but 3". Budgeteer doesn't store a different amount for a single month, so for a bill that differs, the agent asks whether to change the budget.
+Or do a whole month at once: "Here are my payslips and bills for December, what is missing in Budgeteer?" The agent compares them with what the month expects and shows one numbered list, so you can answer "yes" or "all but 3". For a bill with a new price, it asks whether that price is for one month, from that month on, or for the whole year.
 
 Scripts can use the same token on the API's `GET` routes, for example `curl -H "Authorization: Bearer bgt_..." http://192.168.1.10:7272/api/me/summary`. The routes are listed in [docs/architecture.md](docs/architecture.md#api-structure).
 

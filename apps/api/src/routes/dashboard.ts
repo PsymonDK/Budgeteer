@@ -12,6 +12,7 @@ import { computeIncomeShares, formatSharePct, splitByShares } from '../lib/incom
 import { loadMonthObligations } from '../lib/budgetTransfer'
 import { buildIncomeFlow } from '../lib/incomeFlow'
 import { findOpenPreviousYear, missingBudgetYear, paymentsOpen } from '../lib/yearEnd'
+import { linesForLaterYear } from '../lib/priceLines'
 import { calcProjectedIncome, findBudgetForFutureYear, isFutureYear } from '../lib/projectedYear'
 
 export async function dashboardRoutes(fastify: FastifyInstance) {
@@ -248,7 +249,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     })
 
     // ── Expenses ─────────────────────────────────────────────────────────────
-    const expenses = await prisma.expense.findMany({
+    const storedExpenses = await prisma.expense.findMany({
       where: { budgetYearId: activeBudgetYear.id },
       include: {
         category: { select: { id: true, name: true, icon: true } },
@@ -258,6 +259,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       },
       orderBy: [{ category: { name: 'asc' } }, { label: 'asc' }],
     })
+    const expenses = basedOn && activeBudgetYear.year > basedOn.year ? linesForLaterYear(storedExpenses) : storedExpenses
     const totalMonthlyExpenses = expenses.reduce((s, e) => s + toNum(e.monthlyEquivalent), 0)
 
     const byCategoryMap = new Map<string, { categoryId: string; categoryName: string; categoryIcon: string | null; totalMonthly: number }>()

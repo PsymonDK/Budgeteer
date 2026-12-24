@@ -134,6 +134,8 @@ enum AgentChangeKind {
   INCOME_SHARE
   // Marking a bill or savings payment of one month as paid
   PAYMENT
+  // An expense's new price from a month on or for one month, as lines of its own
+  PRICE
 }
 
 enum AgentChangeAction {
@@ -594,6 +596,11 @@ model Expense {
   account           Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
   customSplits      ExpenseCustomSplit[]
   occurrences       ExpenseOccurrence[]
+  // Shared by the lines that are one expense with a changed price (see lib/priceLines.ts); a copy
+  // to a later year uses only the latest of them. Null when the price never changed
+  priceGroupId      String?
+  // A price for one month only, which a later year leaves out
+  isOneMonthPrice   Boolean          @default(false)
   // Soft delete (trash): hidden from normal queries, restorable
   deletedAt       DateTime?
   deletedByUserId String?

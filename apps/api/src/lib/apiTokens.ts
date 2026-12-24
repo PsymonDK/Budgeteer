@@ -56,6 +56,7 @@ const APPLY_ROUTES = new Set([
   'POST /budget-years/:id/expenses',
   'PUT /budget-years/:id/expenses/:expenseId',
   'DELETE /budget-years/:id/expenses/:expenseId',
+  'POST /budget-years/:id/expenses/:expenseId/price',
   'POST /budget-years/:id/savings',
   'PUT /budget-years/:id/savings/:entryId',
   'DELETE /budget-years/:id/savings/:entryId',

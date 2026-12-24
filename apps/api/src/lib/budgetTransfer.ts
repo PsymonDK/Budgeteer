@@ -427,7 +427,7 @@ export async function rolloverPayNoPayOccurrences(
     prisma.savingsOccurrence.findMany({ where: { savingsEntry: { budgetYearId, ...notDeleted }, year, month: closingMonth, status: 'SKIPPED' } }),
     prisma.expense.findMany({
       where: { budgetYearId },
-      select: { id: true, monthlyEquivalent: true, startMonth: true, endMonth: true },
+      select: { id: true, frequency: true, amount: true, rateUsed: true, monthlyEquivalent: true, startMonth: true, endMonth: true },
     }),
     prisma.savingsEntry.findMany({ where: { budgetYearId }, select: { id: true, monthlyEquivalent: true } }),
   ])

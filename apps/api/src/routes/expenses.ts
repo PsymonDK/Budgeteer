@@ -3,10 +3,11 @@ import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
 import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
-import { calcMonthlyInBase, activeMonthCount, expenseMonthSchedule } from '../lib/calculations'
+import { calcMonthlyInBase, calcMonthlyWhenActive, expenseMonthSchedule } from '../lib/calculations'
 import { resolveSaveRate, BASE_CURRENCY } from '../lib/currency'
 import { assertBudgetYearAccess, findUsableCategory, validateAccountAccess, validateOwnership } from '../lib/ownership'
 import { recalculateTransfer } from '../lib/budgetTransfer'
+import { planPriceLines } from '../lib/priceLines'
 
 const FrequencyEnum = z.enum(['WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL'])
 const OwnershipEnum = z.enum(['SHARED', 'INDIVIDUAL', 'CUSTOM'])
@@ -62,6 +63,14 @@ export const BulkUpdateExpenseSchema = z.object({
   { message: 'At least one field to update is required' }
 )
 
+export const PriceChangeSchema = z.object({
+  amount: z.number().positive().max(99_999_999.99),
+  // The month whose payment has the new price
+  month: z.number().int().min(1).max(12),
+  // Only that month's payment, instead of from then on
+  oneMonth: z.boolean(),
+})
+
 const expenseInclude = {
   category: { select: { id: true, name: true, icon: true, isSystemWide: true, categoryType: true } },
   ownedBy: { select: { id: true, name: true } },
@@ -82,16 +91,15 @@ export async function expenseRoutes(fastify: FastifyInstance) {
     const expenses = await prisma.expense.findMany({
       where: { budgetYearId: id },
       include: expenseInclude,
-      orderBy: [{ category: { name: 'asc' } }, { label: 'asc' }],
+      // Lines of one expense with a changed price come in the order they count
+      orderBy: [{ category: { name: 'asc' } }, { label: 'asc' }, { startMonth: { sort: 'asc', nulls: 'first' } }],
     })
 
     const result = expenses.map((e) => {
-      const months = activeMonthCount(e.startMonth, e.endMonth)
-      const monthlyWhenActive = new Decimal(e.monthlyEquivalent.toString()).mul(12).div(months).toDecimalPlaces(2)
       const amountInBase = new Decimal(e.amount.toString()).mul(new Decimal(e.rateUsed?.toString() ?? '1')).toDecimalPlaces(2)
       return {
         ...e,
-        monthlyWhenActive: monthlyWhenActive.toString(),
+        monthlyWhenActive: calcMonthlyWhenActive(e).toString(),
         amountInBase: amountInBase.toString(),
         // Amount due per month (Jan..Dec, null = nothing due) for the calendar view
         monthSchedule: expenseMonthSchedule(e),
@@ -279,6 +287,65 @@ export async function expenseRoutes(fastify: FastifyInstance) {
 
     await recalculateTransfer(id).catch((err) => fastify.log.error({ err }, 'recalculateTransfer failed'))
     return reply.send(expense)
+  })
+
+  // POST /budget-years/:id/expenses/:expenseId/price — a new price from a month on or for one
+  // month. The line ends and new ones start, so what was paid before stays visible.
+  fastify.post('/budget-years/:id/expenses/:expenseId/price', { preHandler: authenticate }, async (request, reply) => {
+    const { id, expenseId } = request.params as { id: string; expenseId: string }
+    const { sub: userId, role } = request.user
+
+    const result = PriceChangeSchema.safeParse(request.body)
+    if (!result.success) {
+      return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
+    }
+
+    const budgetYear = await assertBudgetYearAccess(id, userId, role === 'SYSTEM_ADMIN')
+    if (!budgetYear) return reply.status(403).send({ error: 'Forbidden' })
+    if (budgetYear.status === 'RETIRED') return reply.status(400).send({ error: 'Retired budget years are read-only' })
+
+    const existing = await prisma.expense.findUnique({ where: { id: expenseId }, include: { customSplits: true } })
+    if (!existing || existing.budgetYearId !== id) {
+      return reply.status(404).send({ error: 'Expense not found' })
+    }
+
+    const plan = planPriceLines(existing, result.data)
+    if ('error' in plan) return reply.status(400).send({ error: plan.error, code: 'INVALID_PRICE_CHANGE' })
+
+    const currency = existing.currencyCode ?? BASE_CURRENCY
+    const resolved = await resolveSaveRate(currency, existing)
+    if (!resolved) return reply.status(400).send({ error: `No exchange rate found for ${currency}` })
+    const isForeign = currency !== BASE_CURRENCY
+
+    const lineIds = await prisma.$transaction(async (tx) => {
+      const [own, ...added] = plan.lines.map((line) => ({
+        ...line,
+        monthlyEquivalent: calcMonthlyInBase(line.amount, resolved.rate, existing.frequency, line.startMonth, line.endMonth),
+        originalAmount: isForeign ? line.amount : null,
+        rateUsed: isForeign ? resolved.rate : null,
+        rateDate: isForeign ? resolved.rateDate : null,
+        // One line stays one line, so there is nothing to tell apart
+        priceGroupId: plan.lines.length > 1 ? existing.priceGroupId ?? existing.id : existing.priceGroupId,
+      }))
+      await tx.expense.update({ where: { id: expenseId }, data: own })
+
+      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, forwardMonthlyEquivalent: _forward, customSplits, ...same } = existing
+      const ids = [expenseId]
+      for (const line of added) {
+        const { id: lineId } = await tx.expense.create({ data: { ...same, ...line } })
+        ids.push(lineId)
+        await tx.expenseCustomSplit.createMany({ data: customSplits.map(({ userId: member, pct }) => ({ expenseId: lineId, userId: member, pct })) })
+        // Payments go along with their months, so a month that is already paid stays paid
+        await tx.expenseOccurrence.updateMany({
+          where: { expenseId, year: budgetYear.year, month: { gte: line.startMonth ?? 1, lte: line.endMonth ?? 12 } },
+          data: { expenseId: lineId },
+        })
+      }
+      return ids
+    })
+
+    await recalculateTransfer(id).catch((err) => fastify.log.error({ err }, 'recalculateTransfer failed'))
+    return reply.status(201).send({ id: expenseId, lineIds })
   })
 
   // PATCH /budget-years/:id/expenses/bulk
