@@ -35,26 +35,30 @@ export function buildIncomeSankey(summary: DashboardSummary | undefined) {
 export function buildReceiptSankey(receiptSummary: ReceiptConsumptionSummary | undefined, receiptCustomRangeValid: boolean) {
   if (!receiptCustomRangeValid) return null
   if (!receiptSummary || parseFloat(receiptSummary.total) <= 0) return null
+  // A flow can't be negative: returns and refunds only show in the totals
+  const byCategory = receiptSummary.byCategory.filter((category) => parseFloat(category.total) > 0)
+  const shown = new Set(byCategory.map((category) => category.categoryId))
+  const bySubcategory = receiptSummary.bySubcategory.filter((subcategory) => parseFloat(subcategory.total) > 0 && shown.has(subcategory.categoryId))
   const nodes: SankeyNodeDef[] = [
     { id: 'total_spent', name: 'Total spent', color: ENTITY.expenses },
-    ...receiptSummary.byCategory.map((category, index) => ({
+    ...byCategory.map((category, index) => ({
       id: categoryNodeId(category.categoryId),
       name: category.categoryName,
       color: seriesColor(index),
     })),
-    ...receiptSummary.bySubcategory.map((subcategory, index) => ({
+    ...bySubcategory.map((subcategory, index) => ({
       id: subcategoryNodeId(subcategory.categoryId, subcategory.subcategoryId),
       name: subcategory.subcategoryName,
       color: seriesColor(index),
     })),
   ]
   const links: SankeyLinkDef[] = [
-    ...receiptSummary.byCategory.map((category) => ({
+    ...byCategory.map((category) => ({
       source: 'total_spent',
       target: categoryNodeId(category.categoryId),
       value: parseFloat(category.total),
     })),
-    ...receiptSummary.bySubcategory.map((subcategory) => ({
+    ...bySubcategory.map((subcategory) => ({
       source: categoryNodeId(subcategory.categoryId),
       target: subcategoryNodeId(subcategory.categoryId, subcategory.subcategoryId),
       value: parseFloat(subcategory.total),

@@ -143,7 +143,7 @@ export function NewReceiptPage() {
           <StickyActions variant="page">
             <button type="submit" disabled={parseMutation.isPending} className={`${primaryBtn} w-full flex items-center justify-center gap-2`}>
               <ScanLine size={16} />
-              {parseMutation.isPending ? (receiptFile ? 'Uploading...' : 'Parsing...') : (receiptFile ? 'Upload and parse receipt' : 'Parse receipt')}
+              {parseMutation.isPending ? (receiptFile ? 'Reading receipt...' : 'Parsing...') : (receiptFile ? 'Upload and parse receipt' : 'Parse receipt')}
             </button>
           </StickyActions>
         </form>

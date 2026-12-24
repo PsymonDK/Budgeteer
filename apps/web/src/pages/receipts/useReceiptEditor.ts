@@ -17,7 +17,7 @@ function lineDraftsFor(receipt: Receipt): Record<string, LineDraft> {
 /**
  * Edit state (header, line items, manual line, new-subcategory names) and the
  * save/confirm/delete mutations of the receipt review screen. When the server copy
- * changes (e.g. after saving one line), drafts the user hasn't edited are refreshed
+ * changes (e.g. after adding a line), drafts the user hasn't edited are refreshed
  * from it while edited, unsaved drafts are kept.
  */
 export function useReceiptEditor(householdId: string, receipt: Receipt, onDeleted: (receiptId: string) => void) {
@@ -53,7 +53,9 @@ export function useReceiptEditor(householdId: string, receipt: Receipt, onDelete
 
   function updateLineDraft(itemId: string, patch: Partial<LineDraft>) {
     dirtyLines.current.add(itemId)
-    setLineDrafts((prev) => ({ ...prev, [itemId]: { ...prev[itemId], ...patch } }))
+    // A line someone has corrected no longer needs review
+    const reviewed = patch.categoryId || patch.subcategoryId || patch.amount !== undefined ? { confidence: 'HIGH' as const } : {}
+    setLineDrafts((prev) => ({ ...prev, [itemId]: { ...prev[itemId], ...reviewed, ...patch } }))
   }
 
   function invalidateLists() {
@@ -61,15 +63,12 @@ export function useReceiptEditor(householdId: string, receipt: Receipt, onDelete
     queryClient.invalidateQueries({ queryKey: qk.receiptSummaryAll(householdId) })
   }
 
-  async function saveReceiptHeader() {
-    return (await api.put<Receipt>(`/households/${householdId}/receipts/${receiptId}`, headerPayload(headerDraft, baseCurrency))).data
-  }
-
-  async function saveLineItem(itemId: string) {
-    return (await api.put<ReceiptLineItem>(
-      `/households/${householdId}/receipts/${receiptId}/line-items/${itemId}`,
-      linePayload(lineDrafts[itemId]),
-    )).data
+  /** Shows what the server saved; no draft is unsaved any more. */
+  function acceptServerCopy(updated: Receipt) {
+    headerDirty.current = false
+    dirtyLines.current.clear()
+    queryClient.setQueryData(qk.receipt(householdId, updated.id), updated)
+    invalidateLists()
   }
 
   async function createLineItem() {
@@ -83,26 +82,29 @@ export function useReceiptEditor(householdId: string, receipt: Receipt, onDelete
     })).data
   }
 
-  const saveHeaderMutation = useMutation({
-    mutationFn: saveReceiptHeader,
-    onSuccess: (updated) => {
-      headerDirty.current = false
-      queryClient.setQueryData(qk.receipt(householdId, updated.id), updated)
-      invalidateLists()
-      toast.success('Receipt details saved')
+  // The header and every edited line in one request, so nothing typed is left behind
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const edited = [...dirtyLines.current].filter((id) => lineDrafts[id])
+      return (await api.put<Receipt>(`/households/${householdId}/receipts/${receiptId}`, {
+        ...headerPayload(headerDraft, baseCurrency),
+        lineItems: edited.map((id) => ({ id, ...linePayload(lineDrafts[id]) })),
+      })).data
     },
-    onError: (err) => toast.error(readError(err, 'Failed to save receipt details')),
+    onSuccess: (updated) => {
+      acceptServerCopy(updated)
+      toast.success('Receipt saved')
+    },
+    onError: (err) => toast.error(readError(err, 'Failed to save receipt')),
   })
 
-  const saveLineMutation = useMutation({
-    mutationFn: saveLineItem,
-    onSuccess: (_saved, itemId) => {
-      dirtyLines.current.delete(itemId)
-      queryClient.invalidateQueries({ queryKey: qk.receipt(householdId, receiptId) })
-      invalidateLists()
-      toast.success('Line item saved')
+  const rereadMutation = useMutation({
+    mutationFn: async () => (await api.post<Receipt>(`/households/${householdId}/receipts/${receiptId}/reread`)).data,
+    onSuccess: (updated) => {
+      acceptServerCopy(updated)
+      toast.success('Receipt read again')
     },
-    onError: (err) => toast.error(readError(err, 'Failed to save line item')),
+    onError: (err) => toast.error(readError(err, 'Failed to read the receipt again')),
   })
 
   const createLineMutation = useMutation({
@@ -138,11 +140,7 @@ export function useReceiptEditor(householdId: string, receipt: Receipt, onDelete
       confirmPayload(receipt, headerDraft, lineDrafts, baseCurrency),
     )).data,
     onSuccess: (confirmed) => {
-      // Everything was saved with the confirmation
-      headerDirty.current = false
-      dirtyLines.current.clear()
-      queryClient.setQueryData(qk.receipt(householdId, confirmed.id), confirmed)
-      invalidateLists()
+      acceptServerCopy(confirmed)
       toast.success('Receipt confirmed')
     },
     onError: (err) => {
@@ -177,6 +175,6 @@ export function useReceiptEditor(householdId: string, receipt: Receipt, onDelete
     lineDrafts, updateLineDraft,
     manualLineDraft, setManualLineDraft,
     newSubcategoryName, setNewSubcategoryName, addSubcategory,
-    saveHeaderMutation, saveLineMutation, createLineMutation, confirmMutation, deleteMutation,
+    saveMutation, rereadMutation, createLineMutation, confirmMutation, deleteMutation,
   }
 }

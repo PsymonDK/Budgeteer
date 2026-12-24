@@ -6,13 +6,15 @@ import {
   FALLBACK_LOW_VALUE_WORDS,
   FALLBACK_NOISE_TOKENS,
   FALLBACK_OCR_ALIASES,
-  matchesAnyTerm,
   parseOcrAlias,
   normalizeReceiptLabel,
   merchantMappingKey,
   receiptWords,
   type ReceiptClassifierConfig,
 } from './receiptText'
+import { RECEIPT_KINDS, classifyReceiptLabel, isKnownProductWord, receiptSoundKey, withinEdits, type KindKey } from './receiptVocabulary'
+import { merchantHints } from './receiptMerchants'
+import { receiptLineLabel } from './receiptLines'
 
 // Normalization lives in the pure receiptText module (shared with the seed script)
 export { fallbackReceiptClassifierConfig, merchantMappingKey, normalizeReceiptLabel, type ReceiptClassifierConfig } from './receiptText'
@@ -42,8 +44,9 @@ interface CategorySuggestion {
   confidence?: ReceiptConfidence
 }
 
-const FUZZY_MIN_LABEL_SIMILARITY = 0.66
-const FUZZY_MIN_SCORE = 0.82
+// How much of the longer label a shorter learned one must cover to stand for it:
+// "organic milk" does for "organic whole milk", "ost" doesn't for "grillpølser ost"
+const MIN_LABEL_COVERAGE = 0.6
 type ReceiptClassifierTermType = 'NOISE_TOKEN' | 'LOW_VALUE_WORD' | 'OCR_ALIAS'
 
 export async function loadReceiptClassifierConfig(householdId: string): Promise<ReceiptClassifierConfig> {
@@ -57,15 +60,17 @@ export async function loadReceiptClassifierConfig(householdId: string): Promise<
         { scopeKey: householdId },
       ],
     },
-    select: { scopeKey: true, termType: true, term: true, isActive: true },
+    select: { scopeKey: true, termType: true, term: true, isActive: true, source: true },
     orderBy: [{ term: 'asc' }],
-  }) as Array<{ scopeKey: string; termType: ReceiptClassifierTermType; term: string; isActive: boolean }>
+  }) as Array<{ scopeKey: string; termType: ReceiptClassifierTermType; term: string; isActive: boolean; source?: string }>
 
   if (rows.length === 0) return FALLBACK_CLASSIFIER_CONFIG
   const config: ReceiptClassifierConfig = { noiseTokens: new Set(), lowValueWords: new Set(), ocrAliases: new Map() }
   for (const row of rows.sort((a, b) => Number(a.scopeKey !== 'system') - Number(b.scopeKey !== 'system'))) {
     const term = normalizeClassifierTerm(row.term)
     if (!term) continue
+    // Earlier versions could learn a product's name as noise, which hid it from every label
+    if (row.termType === 'NOISE_TOKEN' && row.source === 'LEARNED' && isKnownProductWord(term)) continue
     if (row.termType === 'OCR_ALIAS') {
       const alias = parseOcrAlias(term)
       if (!alias) continue
@@ -136,12 +141,14 @@ export async function applyCategorySuggestions(
 
   const normalizedItems = receipt.lineItems.map((item) => ({
     ...item,
-    normalizedLabel: normalizeReceiptLabel(item.label, classifierConfig),
+    normalizedLabel: normalizeReceiptLabel(item.label, classifierConfig) || item.normalizedLabel,
   }))
   const rawMappings = await loadMappingCandidates(householdId, normalizedItems.map((item) => item.normalizedLabel))
   const mappings = rawMappings.filter((mapping) => isValidSuggestion(mapping, categories))
   const merchantKey = merchantMappingKey(receipt.merchantName, classifierConfig)
-  const firstPassItems = normalizedItems.map((item) => classifyWithoutAi(item, receipt.merchantName, merchantKey, categories, mappings, classifierConfig))
+  const firstPassItems = categorizeDiscounts(
+    normalizedItems.map((item) => classifyWithoutAi(item, receipt.merchantName, merchantKey, categories, mappings)),
+  )
   const aiIndexes = firstPassItems
     .map((item, index) => (!item.categoryId ? index : -1))
     .filter((index) => index >= 0)
@@ -199,24 +206,27 @@ export async function learnReceiptMappings(args: {
   householdId: string
   merchantName?: string | null
   items: Array<{ originalText?: string; label?: string; normalizedLabel: string; categoryId?: string | null; subcategoryId?: string | null; isIgnored?: boolean; confidence?: ReceiptConfidence }>
+  learnTerms?: boolean
 }) {
   const classifierConfig = await loadReceiptClassifierConfig(args.householdId)
   const merchantKey = merchantMappingKey(args.merchantName, classifierConfig)
   const usable = args.items.filter((item) => item.categoryId && !item.isIgnored && item.normalizedLabel)
 
+  // A renamed line is learned under both names: the next receipt has the shop's name again
+  const learned = new Map<string, (typeof usable)[number]>()
   for (const item of usable) {
+    const printed = item.originalText ? normalizeReceiptLabel(receiptLineLabel(item.originalText), classifierConfig) : ''
+    if (printed) learned.set(printed, item)
+  }
+  for (const item of usable) learned.set(item.normalizedLabel, item)
+
+  for (const [normalizedLabel, item] of learned) {
     await prisma.receiptCategoryMapping.upsert({
-      where: {
-        scopeKey_normalizedLabel_merchantKey: {
-          scopeKey: args.householdId,
-          normalizedLabel: item.normalizedLabel,
-          merchantKey,
-        },
-      },
+      where: { scopeKey_normalizedLabel_merchantKey: { scopeKey: args.householdId, normalizedLabel, merchantKey } },
       create: {
         scopeKey: args.householdId,
         householdId: args.householdId,
-        normalizedLabel: item.normalizedLabel,
+        normalizedLabel,
         merchantKey,
         categoryId: item.categoryId!,
         subcategoryId: item.subcategoryId ?? null,
@@ -232,6 +242,8 @@ export async function learnReceiptMappings(args: {
     })
   }
 
+  // Correcting one line of a receipt that already taught its words must not count them again
+  if (args.learnTerms === false) return
   await learnReceiptClassifierTerms(args.householdId, args.items, classifierConfig)
 }
 
@@ -241,61 +253,90 @@ function classifyWithoutAi(
   merchantKey: string,
   categories: CategoryCandidate[],
   mappings: MappingCandidate[],
-  classifierConfig: ReceiptClassifierConfig,
 ): ParsedReceiptLineItem {
-  const exactSameMerchant = findBestExactMapping(item.normalizedLabel, mappings, (mapping) => mapping.merchantKey === merchantKey)
-  if (exactSameMerchant) {
-    return { ...item, ...mappingToSuggestion(exactSameMerchant), confidence: bumpConfidence(item.confidence) }
-  }
+  // An amount that had to be guessed stays marked for review however sure the category is
+  const withConfidence = (confidence: ReceiptConfidence) => (item.amountUncertain ? 'LOW' as const : confidence)
+  const exact = findBestExactMapping(item.normalizedLabel, mappings, (mapping) => mapping.merchantKey === merchantKey)
+    ?? findBestExactMapping(item.normalizedLabel, mappings)
+  if (exact) return { ...item, ...mappingToSuggestion(exact), confidence: withConfidence(bumpConfidence(item.confidence)) }
 
-  const exactAnyMerchant = findBestExactMapping(item.normalizedLabel, mappings)
-  if (exactAnyMerchant) {
-    return { ...item, ...mappingToSuggestion(exactAnyMerchant), confidence: bumpConfidence(item.confidence) }
-  }
+  const similar = findSimilarMapping(item.normalizedLabel, merchantKey, mappings.filter((mapping) => mapping.scopeKey !== 'system'))
+    ?? findSimilarMapping(item.normalizedLabel, merchantKey, mappings.filter((mapping) => mapping.scopeKey === 'system'), 1)
+  if (similar) return { ...item, ...mappingToSuggestion(similar.mapping), confidence: withConfidence(similar.confidence) }
 
-  const householdMappings = mappings.filter((mapping) => mapping.scopeKey !== 'system')
-  const globalMappings = mappings.filter((mapping) => mapping.scopeKey === 'system')
-  const fuzzy = findFuzzyMapping(item.normalizedLabel, merchantKey, householdMappings)
-    ?? findFuzzyMapping(item.normalizedLabel, merchantKey, globalMappings)
-  if (fuzzy) {
-    return { ...item, ...mappingToSuggestion(fuzzy.mapping), confidence: fuzzy.confidence }
-  }
-
-  const ruleSuggestion = suggestCategory(item.normalizedLabel, merchantName, categories, classifierConfig)
-  return ruleSuggestion ? { ...item, ...ruleSuggestion, confidence: ruleSuggestion.confidence ?? item.confidence } : item
+  const suggestion = suggestCategory(item.normalizedLabel, merchantName, categories)
+  return suggestion ? { ...item, ...suggestion, confidence: withConfidence(suggestion.confidence ?? item.confidence) } : item
 }
 
+/** The household's own mapping before a system one; among several, the latest choice wins. */
 function findBestExactMapping(
   label: string,
   mappings: MappingCandidate[],
   predicate: (mapping: MappingCandidate) => boolean = () => true,
 ): MappingCandidate | undefined {
-  const candidates = mappings.filter((mapping) => mapping.normalizedLabel === label && predicate(mapping))
-  return candidates.find((mapping) => mapping.scopeKey !== 'system') ?? candidates.find((mapping) => mapping.scopeKey === 'system')
+  return mappings
+    .filter((mapping) => mapping.normalizedLabel === label && predicate(mapping))
+    .sort((a, b) => Number(a.scopeKey === 'system') - Number(b.scopeKey === 'system') || b.lastUsedAt.getTime() - a.lastUsedAt.getTime())[0]
 }
 
-function findFuzzyMapping(label: string, merchantKey: string, mappings: MappingCandidate[]) {
-  let best: { mapping: MappingCandidate; labelSimilarity: number; score: number; sameMerchant: boolean } | null = null
+/**
+ * A learned label that names the same product: the same words, give or take letters OCR
+ * misread, or a few words more or less. Sharing one word isn't enough: "hakket oksekød"
+ * says nothing about "hakkede tomater". The system's general words ("peber") only count
+ * when all of the label matches, since the vocabulary knows more of them.
+ */
+function findSimilarMapping(label: string, merchantKey: string, mappings: MappingCandidate[], minCoverage = MIN_LABEL_COVERAGE) {
+  const words = label.split(' ').filter(Boolean)
+  let best: { mapping: MappingCandidate; coverage: number; sameMerchant: boolean } | null = null
   for (const mapping of mappings) {
     if (mapping.normalizedLabel === label) continue
-    const labelSimilarity = normalizedSimilarity(label, mapping.normalizedLabel)
-    if (labelSimilarity < FUZZY_MIN_LABEL_SIMILARITY) continue
-
-    const sameMerchant = Boolean(mapping.merchantKey && mapping.merchantKey === merchantKey)
-    const merchantBoost = sameMerchant ? 0.10 : 0
-    const usageBoost = Math.min(Math.log1p(mapping.hitCount) / 80, 0.06)
-    const recencyBoost = recencyScore(mapping.lastUsedAt) * 0.04
-    const score = labelSimilarity + merchantBoost + usageBoost + recencyBoost
-    if (score >= FUZZY_MIN_SCORE && (!best || score > best.score)) {
-      best = { mapping, labelSimilarity, score, sameMerchant }
+    const coverage = labelCoverage(words, mapping.normalizedLabel.split(' ').filter(Boolean))
+    if (coverage < minCoverage) continue
+    const sameMerchant = Boolean(mapping.merchantKey) && mapping.merchantKey === merchantKey
+    if (!best
+      || coverage > best.coverage
+      || (coverage === best.coverage && (Number(sameMerchant) - Number(best.sameMerchant) || mapping.hitCount - best.mapping.hitCount) > 0)) {
+      best = { mapping, coverage, sameMerchant }
     }
   }
-
   if (!best) return null
-  return {
-    mapping: best.mapping,
-    confidence: (best.sameMerchant && best.score >= 0.9) || best.labelSimilarity >= 0.92 ? 'HIGH' as const : 'MEDIUM' as const,
+  return { mapping: best.mapping, confidence: best.sameMerchant || best.coverage === 1 ? 'HIGH' as const : 'MEDIUM' as const }
+}
+
+/** Share of the longer label the shorter one covers, or 0 unless all its words are in it. */
+export function labelCoverage(a: string[], b: string[]): number {
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
+  if (shorter.length === 0) return 0
+  const left = [...longer]
+  for (const word of shorter) {
+    const at = left.findIndex((candidate) => sameWord(word, candidate))
+    if (at < 0) return 0
+    left.splice(at, 1)
   }
+  const length = (list: string[]) => list.reduce((sum, word) => sum + word.length, 0)
+  return 1 - (length(left) / length(longer))
+}
+
+/** Equal, or one read wrongly by OCR; two different products a letter apart are not. */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true
+  if (a.length < 4 || b.length < 4) return false
+  const [soundA, soundB] = [receiptSoundKey(a), receiptSoundKey(b)]
+  if (soundA === soundB) return true
+  if (a.length < 5 || b.length < 5 || (isKnownProductWord(a) && isKnownProductWord(b))) return false
+  return withinEdits(soundA, soundB, Math.min(a.length, b.length) >= 9 ? 2 : 1)
+}
+
+/** A discount on the whole receipt goes where most of the money on it went. */
+function categorizeDiscounts(items: ParsedReceiptLineItem[]): ParsedReceiptLineItem[] {
+  if (!items.some((item) => item.isDiscount)) return items
+  const spent = new Map<string | null, number>()
+  for (const item of items) {
+    const category = item.categoryId ?? null
+    if (!item.isDiscount) spent.set(category, (spent.get(category) ?? 0) + item.amount)
+  }
+  const top = [...spent].sort((a, b) => b[1] - a[1])[0]?.[0]
+  return items.map((item) => (item.isDiscount ? { ...item, categoryId: top ?? null, subcategoryId: null } : item))
 }
 
 async function classifyWithLocalAi(
@@ -423,230 +464,39 @@ function mappingToSuggestion(mapping: MappingCandidate): CategorySuggestion {
   return { categoryId: mapping.categoryId, subcategoryId: mapping.subcategoryId }
 }
 
-function normalizedSimilarity(a: string, b: string): number {
-  if (a === b) return 1
-  const dice = diceCoefficient(a, b)
-  const tokensA = new Set(a.split(/\s+/).filter(Boolean))
-  const tokensB = new Set(b.split(/\s+/).filter(Boolean))
-  const tokenUnion = new Set([...tokensA, ...tokensB])
-  const tokenIntersection = [...tokensA].filter((token) => tokensB.has(token)).length
-  const tokenJaccard = tokenUnion.size === 0 ? 0 : tokenIntersection / tokenUnion.size
-  const containment = Math.max(
-    tokensA.size === 0 ? 0 : tokenIntersection / tokensA.size,
-    tokensB.size === 0 ? 0 : tokenIntersection / tokensB.size,
-  )
-  const edit = 1 - (levenshtein(a, b) / Math.max(a.length, b.length, 1))
-  const tokenEdit = tokenEditSimilarity([...tokensA], [...tokensB])
-  const ocrEdit = ocrConfusionSimilarity(a, b)
-  return Math.max(
-    (dice * 0.36) + (tokenJaccard * 0.20) + (containment * 0.18) + (Math.max(0, edit) * 0.10) + (tokenEdit * 0.16),
-    (ocrEdit * 0.72) + (tokenEdit * 0.18) + (containment * 0.10),
-  )
-}
-
-function tokenEditSimilarity(tokensA: string[], tokensB: string[]): number {
-  if (tokensA.length === 0 || tokensB.length === 0) return 0
-  const shorter = tokensA.length <= tokensB.length ? tokensA : tokensB
-  const longer = tokensA.length <= tokensB.length ? tokensB : tokensA
-  const used = new Set<number>()
-  let score = 0
-
-  for (const token of shorter) {
-    let best = 0
-    let bestIndex = -1
-    for (let index = 0; index < longer.length; index += 1) {
-      if (used.has(index)) continue
-      const candidate = tokenSimilarity(token, longer[index])
-      if (candidate > best) {
-        best = candidate
-        bestIndex = index
-      }
-    }
-    if (bestIndex >= 0) used.add(bestIndex)
-    score += best
-  }
-
-  const coveragePenalty = shorter.length / longer.length
-  return (score / shorter.length) * coveragePenalty
-}
-
-function tokenSimilarity(a: string, b: string): number {
-  if (a === b) return 1
-  if (a.length <= 2 || b.length <= 2) return a === b ? 1 : 0
-  const direct = 1 - (levenshtein(a, b) / Math.max(a.length, b.length, 1))
-  const ocr = ocrConfusionSimilarity(a, b)
-  return Math.max(0, direct, ocr)
-}
-
-function ocrConfusionSimilarity(a: string, b: string): number {
-  const aKey = ocrConfusionKey(a)
-  const bKey = ocrConfusionKey(b)
-  if (aKey === bKey) return 1
-  return 1 - (levenshtein(aKey, bKey) / Math.max(aKey.length, bKey.length, 1))
-}
-
-function ocrConfusionKey(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/æ/g, 'ae')
-    .replace(/ø|@/g, 'oe')
-    .replace(/å/g, 'aa')
-    .replace(/[0º]/g, 'o')
-    .replace(/[1|!]/g, 'l')
-    .replace(/5/g, 's')
-    .replace(/8/g, 'b')
-    .replace(/[^a-z0-9\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function diceCoefficient(a: string, b: string): number {
-  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0
-  const aPairs = bigrams(a)
-  const bPairs = bigrams(b)
-  const bCounts = new Map<string, number>()
-  bPairs.forEach((pair) => bCounts.set(pair, (bCounts.get(pair) ?? 0) + 1))
-
-  let intersection = 0
-  for (const pair of aPairs) {
-    const count = bCounts.get(pair) ?? 0
-    if (count > 0) {
-      intersection += 1
-      bCounts.set(pair, count - 1)
-    }
-  }
-  return (2 * intersection) / (aPairs.length + bPairs.length)
-}
-
-function bigrams(value: string): string[] {
-  const compact = value.replace(/\s+/g, ' ')
-  const pairs: string[] = []
-  for (let i = 0; i < compact.length - 1; i += 1) pairs.push(compact.slice(i, i + 2))
-  return pairs
-}
-
-function levenshtein(a: string, b: string): number {
-  if (a === b) return 0
-  if (!a) return b.length
-  if (!b) return a.length
-  const prev = Array.from({ length: b.length + 1 }, (_, index) => index)
-  const curr = new Array<number>(b.length + 1)
-  for (let i = 1; i <= a.length; i += 1) {
-    curr[0] = i
-    for (let j = 1; j <= b.length; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
-    }
-    for (let j = 0; j <= b.length; j += 1) prev[j] = curr[j]
-  }
-  return prev[b.length]
-}
-
-function recencyScore(value: Date): number {
-  const ageMs = Date.now() - value.getTime()
-  if (ageMs <= 0) return 1
-  const ageDays = ageMs / (1000 * 60 * 60 * 24)
-  return Math.max(0, 1 - (ageDays / 365))
-}
-
+/** What the label says the product is, else what this merchant mostly sells (to review). */
 export function suggestCategory(
   label: string,
   merchantName: string | null | undefined,
   categories: CategoryCandidate[],
-  classifierConfig: ReceiptClassifierConfig = FALLBACK_CLASSIFIER_CONFIG,
 ): CategorySuggestion | null {
-  const haystack = `${label} ${normalizeReceiptLabel(merchantName ?? '', classifierConfig)}`
-  const has = (terms: string) => matchesAnyTerm(haystack, terms)
-  const find = (names: string[], subcategoryNames: string[] = []) => {
-    const category = names
-      .map((name) => categories.find((c) => c.name.toLowerCase().includes(name)))
-      .find((candidate): candidate is CategoryCandidate => Boolean(candidate))
-    if (!category) return null
-    const subcategory = subcategoryNames
-      .map((name) => category.receiptSubcategories.find((s) => s.name.toLowerCase().includes(name)))
-      .find((candidate): candidate is CategoryCandidate['receiptSubcategories'][number] => Boolean(candidate))
-    return { categoryId: category.id, subcategoryId: subcategory?.id ?? null, confidence: 'MEDIUM' as const }
+  const hints = merchantHints(merchantName)
+  if (hints.always) return resolveKind(hints.always, categories, 'MEDIUM')
+  const found = classifyReceiptLabel(label)
+  if (found) {
+    const suggestion = resolveKind(found.kind, categories, found.certain ? 'MEDIUM' : 'LOW')
+    if (suggestion) return suggestion
   }
+  return hints.usually ? resolveKind(hints.usually, categories, 'LOW') : null
+}
 
-  if (has('håndsæbe|handsæbe|shampoo|balsam|tandpasta|tandbørste|deodorant|barber|bind|tampon|vatpind|vatrondel|bodylotion|læbepomade|creme')) {
-    if (has('shampoo|balsam')) return find(['shared household', 'personal care'], ['hair'])
-    if (has('tandpasta|tandbørste')) return find(['shared household', 'personal care'], ['dental'])
-    if (has('barber')) return find(['shared household', 'personal care'], ['shaving'])
-    if (has('deodorant')) return find(['shared household', 'personal care'], ['deodorant'])
-    if (has('creme|bodylotion|læbepomade')) return find(['shared household', 'personal care'], ['skin'])
-    return find(['shared household', 'personal care'], ['hygiene'])
+/** The household's category for a kind of product; a subcategory's full name wins over part of one. */
+function resolveKind(kindKey: KindKey, categories: CategoryCandidate[], confidence: ReceiptConfidence): CategorySuggestion | null {
+  const kind = RECEIPT_KINDS[kindKey]
+  const category = firstMatch(kind.categories, (name) => categories.find((candidate) => candidate.name.toLowerCase().includes(name)))
+  if (!category) return null
+  const subcategory = firstMatch(kind.subcategories, (name) =>
+    category.receiptSubcategories.find((candidate) => candidate.name.toLowerCase() === name)
+      ?? category.receiptSubcategories.find((candidate) => new RegExp(`\\b${name}`, 'i').test(candidate.name)))
+  return { categoryId: category.id, subcategoryId: subcategory?.id ?? null, confidence }
+}
+
+function firstMatch<T>(names: string[], find: (name: string) => T | undefined): T | undefined {
+  for (const name of names) {
+    const found = find(name)
+    if (found) return found
   }
-  if (has('køkkenrulle|køkkenruller|toiletpapir|toilet papir|toilet|totlet|serviet|lommetørklæde|opvask|rengøring|rengoering|toiletrens|afkalker|klorin|skuresvamp|svamp|karklud|vaskemiddel|vaskepulver|skyllemiddel|bagepapir|madpapir|frysepose|affaldspose|affaldssæk|stanniol|folie|husholdningsfilm|batteri|elpære')) {
-    if (has('køkkenrulle|køkkenruller|toiletpapir|toilet papir|toilet|totlet|serviet|lommetørklæde')) return find(['shared household', 'household supplies', 'household'], ['paper'])
-    if (has('opvask|rengøring|rengoering|toiletrens|afkalker|klorin|skuresvamp|svamp|karklud')) return find(['shared household', 'household supplies', 'household'], ['cleaning'])
-    if (has('vaskemiddel|vaskepulver|skyllemiddel')) return find(['shared household', 'household supplies', 'household'], ['laundry'])
-    if (has('frysepose|affaldspose|affaldssæk|stanniol|folie|husholdningsfilm')) return find(['shared household', 'household supplies', 'household'], ['bags'])
-    if (has('batteri')) return find(['shared household', 'household supplies', 'household'], ['batter'])
-    if (has('elpære')) return find(['shared household', 'household supplies', 'household'], ['light'])
-    return find(['shared household', 'household supplies', 'household'])
-  }
-  if (has('bleer|vådserviet|babymad|modermælkserstatning|sutter|bamse|lego')) {
-    if (has('bleer')) return find(['shared household', 'children', 'baby'], ['diaper'])
-    if (has('babymad|modermælkserstatning')) return find(['shared household', 'children', 'baby'], ['baby food'])
-    if (has('lego|bamse')) return find(['shared household', 'children', 'baby'], ['toy'])
-    return find(['shared household', 'children', 'baby'], ['baby care'])
-  }
-  if (has('hundemad|kattemad|kattegrus|godbidder')) {
-    if (has('hundemad|kattemad')) return find(['shared household', 'pets'], ['pet food', 'food'])
-    return find(['shared household', 'pets'], ['pet supplies', 'supplies'])
-  }
-  if (has('strømper|t shirt|bukser|sko')) {
-    if (has('sko')) return find(['shared household', 'clothing'], ['shoe'])
-    return find(['shared household', 'clothing'], ['clothing'])
-  }
-  if (has('bog|bøger|blomster|gave')) {
-    if (has('bog|bøger')) return find(['shared household', 'leisure', 'gift'], ['book'])
-    if (has('blomster')) return find(['shared household', 'leisure', 'gift'], ['flower'])
-    return find(['shared household', 'leisure', 'gift'], ['gift'])
-  }
-  if (has('panodil|ipren|næsespray|hostesaft|vitamin|plaster|medicin')) {
-    return find(['shared household', 'healthcare'], ['pharmacy', 'medicine'])
-  }
-  if (has('milk|bread|cheese|egg|fruit|vegetable|grocery|grocer|supermarket|netto|rema|føtex|bilka|lidl|aldi|meny|coop')) {
-    if (has('mælk|maelk|yoghurt|skyr|fløde|floede|ost|smør|smoer|dairy|milk|cheese')) return find(['shared household', 'food', 'grocer'], ['dairy', 'food'])
-    if (has('rugbrød|broed|brød|boller|toast|knækbrød|bread|bakery')) return find(['shared household', 'food', 'grocer'], ['bakery', 'food'])
-    if (has('vegetable|carrot|potato|tomato|salad|onion|pepper|broccoli|fruit|apple|banana|orange|agurk|tomat|kartof|løg|gulerød|salat|peberfrugt|æble|banan|appelsin|pære|vindrue|jordbær|blåbær')) return find(['shared household', 'food', 'grocer'], ['vegetable'])
-    if (has('beef|pork|chicken|meat|fish|bacon|sausage|oksekød|svinekød|kylling|frikadelle|pølse|bacon|spegepølse|hamburgerryg|roastbeef|filet|leverpostej|tun|makrel|laks|rejer|sild')) {
-      if (has('fish|tun|makrel|laks|rejer|sild|fisk')) return find(['shared household', 'food', 'grocer'], ['fish', 'seafood', 'meat'])
-      return find(['shared household', 'food', 'grocer'], ['meat'])
-    }
-    if (has('remoulade|mayonnaise|ketchup|sennep|chili sauce|dressing|pesto|salsa')) return find(['shared household', 'food', 'grocer'], ['condiment', 'food'])
-    if (has('kaffe|coffee|te|tea')) return find(['shared household', 'food', 'grocer'], ['coffee', 'tea', 'food'])
-    if (has('cola|sodavand|soda|juice|saft|danskvand|energidrik|kakao')) return find(['shared household', 'food', 'grocer'], ['soda', 'drinks', 'food'])
-    if (has('candy|sweets|chocolate|snack|chips|slik|chokolade|lakrids|vingummi|kiks|popcorn|nødder')) return find(['shared household', 'food', 'grocer'], ['candy', 'snacks'])
-    if (has('beer|øl')) return find(['shared household', 'food', 'grocer'], ['beer'])
-    if (has('wine|vin')) return find(['shared household', 'food', 'grocer'], ['wine'])
-    if (has('alcohol|vodka|rum|gin|whisky|whiskey')) return find(['shared household', 'food', 'grocer'], ['alcohol'])
-    if (has('toy|lego|game|doll')) return find(['shared household', 'food', 'grocer'], ['toy'])
-    if (has('soap|detergent|cleaner|toilet|kitchen|household|laundry')) return find(['shared household', 'household supplies', 'household', 'food'], ['household'])
-    return find(['shared household', 'food', 'grocer'], ['groceries', 'food'])
-  }
-  if (has('bus|train|metro|fuel|gas|parking|taxi|uber|transport|diesel|petrol|benzin')) {
-    if (has('fuel|gas|diesel|petrol|benzin')) return find(['transport'], ['fuel'])
-    if (has('bus|train|metro')) return find(['transport'], ['public'])
-    if (has('parking')) return find(['transport'], ['parking'])
-    if (has('taxi|uber')) return find(['transport'], ['taxi'])
-    return find(['transport'])
-  }
-  if (has('restaurant|cafe|coffee|burger|pizza|takeaway|dining|bar')) {
-    return find(['dining', 'food'], ['food'])
-  }
-  if (has('netflix|spotify|subscription|membership|icloud|google|apple')) {
-    if (has('netflix|spotify|stream')) return find(['subscription'], ['stream'])
-    if (has('software|icloud|google|apple')) return find(['subscription'], ['software'])
-    return find(['subscription'], ['membership'])
-  }
-  if (has('soap|detergent|cleaner|toilet|kitchen|household|laundry')) {
-    return find(['household', 'home', 'food'], ['household'])
-  }
-  if ([...classifierConfig.lowValueWords].some((word) => label.includes(word))) return null
-  return null
+  return undefined
 }
 
 type LearnItem = { originalText?: string; label?: string; normalizedLabel: string; isIgnored?: boolean }
@@ -656,7 +506,7 @@ type LearnItem = { originalText?: string; label?: string; normalizedLabel: strin
  * trimmed away, taken only from lines that were trimmed rather than renamed (every
  * kept word appears in the OCR text): a renamed line ("KYLLINGEBRYST" → "Chicken
  * breast") says nothing about noise, and learning from it used to make real product
- * names vanish from later receipts. Ignored lines suggest low-value words.
+ * names vanish from later receipts. Ignored lines suggest their whole label as a line to skip.
  */
 export function classifierTermCandidates(items: LearnItem[], classifierConfig: ReceiptClassifierConfig): { noise: Set<string>; lowValue: Set<string> } {
   const noise = new Set<string>()
@@ -668,13 +518,17 @@ export function classifierTermCandidates(items: LearnItem[], classifierConfig: R
     const sourceTokens = tokenizeClassifierTerms(item.originalText || item.label || item.normalizedLabel)
     const normalizedTokens = new Set(tokenizeClassifierTerms(item.normalizedLabel))
     if (item.isIgnored) {
-      for (const token of normalizedTokens) if (!classifierConfig.lowValueWords.has(token)) lowValue.add(token)
+      // The whole label, never its words: ignoring "arla gavekort" must not hide Arla's milk
+      const label = [...normalizedTokens].join(' ')
+      if (label && !classifierConfig.lowValueWords.has(label)) lowValue.add(label)
     }
     const sourceSet = new Set(sourceTokens)
     const trimmedNotRenamed = normalizedTokens.size > 0 && [...normalizedTokens].every((token) => sourceSet.has(token))
     if (!trimmedNotRenamed) continue
     for (const token of sourceTokens) {
-      if (!normalizedTokens.has(token) && !classifierConfig.noiseTokens.has(token) && !ocrAliasSourceTokens.has(token)) noise.add(token)
+      if (normalizedTokens.has(token) || classifierConfig.noiseTokens.has(token) || classifierConfig.lowValueWords.has(token)) continue
+      // A product's name is never noise, also when it was trimmed from this line
+      if (!ocrAliasSourceTokens.has(token) && !isKnownProductWord(token)) noise.add(token)
     }
   }
   return { noise, lowValue }
@@ -735,8 +589,7 @@ function escapeRegExp(value: string): string {
 }
 
 function bumpConfidence(confidence: ReceiptConfidence): ReceiptConfidence {
-  if (confidence === 'LOW') return 'MEDIUM'
-  return confidence
+  return confidence === 'LOW' ? 'MEDIUM' : 'HIGH'
 }
 
 export function isAllowedLocalAiHost(hostname: string): boolean {

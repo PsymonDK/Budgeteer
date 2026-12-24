@@ -29,6 +29,10 @@ const ALLOWED_RECEIPT_MIME_TYPES = new Set(['application/pdf', 'image/png', 'ima
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? './uploads'
 const SAFE_STORAGE_SEGMENT = /^[a-z0-9_-]+$/i
 type ReceiptFileExtension = 'pdf' | 'png' | 'jpg'
+type ReceiptMimeType = 'application/pdf' | 'image/png' | 'image/jpeg'
+const ALREADY_CONFIRMED = { error: 'This receipt is already confirmed', code: 'RECEIPT_ALREADY_CONFIRMED' }
+
+const LineAmount = z.number().min(-99_999_999.99).max(99_999_999.99)
 
 const UpdateReceiptSchema = z.object({
   merchantName: z.string().max(200).nullable().optional(),
@@ -45,24 +49,30 @@ const UpdateLineItemSchema = z.object({
   label: z.string().min(1).max(200).optional(),
   originalText: z.string().min(1).max(500).optional(),
   quantity: z.number().nonnegative().nullable().optional(),
-  amount: z.number().nonnegative().optional(),
+  // Negative for bottle returns, refunds and discounts on the whole receipt
+  amount: LineAmount.optional(),
   categoryId: z.string().nullable().optional(),
   subcategoryId: z.string().nullable().optional(),
   confidence: ConfidenceSchema.optional(),
   isIgnored: z.boolean().optional(),
 })
 
+const LineItemEditsSchema = z.array(UpdateLineItemSchema.extend({ id: z.string() })).max(500)
+
+// Saving the review sends the header and any edited lines together
+const SaveReceiptSchema = UpdateReceiptSchema.extend({ lineItems: LineItemEditsSchema.optional() })
+
 // Confirm saves the review's header and line edits and confirms in one transaction
 const ConfirmReceiptSchema = z.object({
   receipt: UpdateReceiptSchema.optional(),
-  lineItems: z.array(UpdateLineItemSchema.extend({ id: z.string() })).max(500).optional(),
+  lineItems: LineItemEditsSchema.optional(),
 }).optional()
 
 const CreateLineItemSchema = z.object({
   label: z.string().min(1).max(200),
   originalText: z.string().min(1).max(500).optional(),
   quantity: z.number().nonnegative().nullable().optional(),
-  amount: z.number().nonnegative(),
+  amount: LineAmount,
   categoryId: z.string().nullable().optional(),
   subcategoryId: z.string().nullable().optional(),
   confidence: ConfidenceSchema.optional(),
@@ -129,13 +139,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       const fallbackCurrency = await getHouseholdReceiptCurrency(householdId)
       const classifierConfig = await loadReceiptClassifierConfig(householdId)
       const rawText = body.data.rawText?.trim() ?? ''
-      const correctedRawText = correctReceiptOcrText(rawText, classifierConfig)
-      const parsed = await parseReceipt({
-        ...body.data,
-        rawText: correctedRawText || rawText,
-        displayRawText: rawText,
-        fallbackCurrency,
-      }, householdId, classifierConfig)
+      const parsed = await parseRawText(rawText, householdId, classifierConfig, fallbackCurrency)
       const receiptCurrency = await resolveReceiptCurrency(parsed.currencyCode, fallbackCurrency)
       const receipt = await prisma.receipt.create({
         data: {
@@ -221,38 +225,13 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       return reply.status(422).send({ error: 'Receipt upload failed', code: 'PARSE_ERROR' })
     }
 
-    const ocr = await extractReceiptOcrText({
+    const { rawText, parsed } = await readStoredReceipt(request, {
+      householdId,
       filePath: storagePath,
-      mimeType: data.mimetype as 'application/pdf' | 'image/png' | 'image/jpeg',
+      fileName: data.filename,
+      mimeType: data.mimetype as ReceiptMimeType,
+      fallbackCurrency,
     })
-
-    let parsed
-    try {
-      const classifierConfig = await loadReceiptClassifierConfig(householdId)
-      const correctedRawText = ocr.rawText ? correctReceiptOcrText(ocr.rawText, classifierConfig) : ''
-      parsed = await parseReceipt({
-        rawText: correctedRawText || ocr.rawText || undefined,
-        displayRawText: ocr.rawText || undefined,
-        fileName: data.filename,
-        mimeType: data.mimetype as 'application/pdf' | 'image/png' | 'image/jpeg',
-        fileBase64: data.mimetype.startsWith('image/') ? buffer.toString('base64') : undefined,
-        fallbackCurrency,
-      }, householdId, classifierConfig)
-      parsed.notes = [...ocr.notes, ...parsed.notes]
-    } catch (err) {
-      request.log.warn({ err }, 'Receipt parsing failed after upload')
-      parsed = {
-        merchantName: data.filename.replace(/\.[^.]+$/, ''),
-        purchaseDate: null,
-        totalAmount: null,
-        taxAmount: null,
-        feeAmount: null,
-        currencyCode: fallbackCurrency,
-        confidence: 'LOW' as const,
-        notes: [...ocr.notes, 'Receipt parsing failed. Review the stored receipt manually.'],
-        lineItems: [],
-      } satisfies ParsedReceipt
-    }
 
     const receiptCurrency = await resolveReceiptCurrency(parsed.currencyCode, fallbackCurrency)
     const updated = await prisma.receipt.update({
@@ -260,7 +239,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       data: {
         sourceStoragePath: relativePath,
         sourceFileSize: fileSize,
-        rawText: ocr.rawText || null,
+        rawText: rawText || null,
         ...parsedReceiptData(parsed, receiptCurrency),
       },
       include: receiptInclude,
@@ -381,10 +360,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: 'Receipt file not found' })
     }
 
-    const ext = getReceiptFileExtension(receipt.sourceMimeType)
-    const filePath = ext
-      ? buildReceiptFileCandidates(receipt.id, receipt.householdId, ext).find((candidate) => fs.existsSync(candidate))
-      : null
+    const filePath = storedReceiptFile(receipt)
     if (!filePath) {
       return reply.status(404).send({ error: 'Receipt file not found' })
     }
@@ -392,22 +368,74 @@ export async function receiptRoutes(fastify: FastifyInstance) {
     return reply.type(receipt.sourceMimeType).send(fs.createReadStream(filePath))
   })
 
-  // PUT /households/:id/receipts/:receiptId
+  // POST /households/:id/receipts/:receiptId/reread — reads a draft again, replacing its header and lines
+  fastify.post('/households/:id/receipts/:receiptId/reread', {
+    preHandler: authenticate,
+    config: { rateLimit: { max: 20, timeWindow: '15 minutes' } },
+  }, async (request, reply) => {
+    const receipt = await loadReceiptForHousehold(request, reply)
+    if (!receipt) return
+    if (receipt.status === 'CONFIRMED') return reply.status(409).send(ALREADY_CONFIRMED)
+
+    const fallbackCurrency = await getHouseholdReceiptCurrency(receipt.householdId)
+    const filePath = storedReceiptFile(receipt)
+    let read: { rawText: string; parsed: ParsedReceipt }
+    if (filePath) {
+      read = await readStoredReceipt(request, {
+        householdId: receipt.householdId,
+        filePath,
+        fileName: receipt.sourceFileName ?? 'receipt',
+        mimeType: receipt.sourceMimeType as ReceiptMimeType,
+        fallbackCurrency,
+      })
+    } else if (receipt.rawText) {
+      const config = await loadReceiptClassifierConfig(receipt.householdId)
+      read = { rawText: receipt.rawText, parsed: await parseRawText(receipt.rawText, receipt.householdId, config, fallbackCurrency) }
+    } else {
+      return reply.status(422).send({ error: 'This receipt has no file or text to read', code: 'PARSE_ERROR' })
+    }
+    // A failed reading must not throw away the lines there are
+    if (read.parsed.lineItems.length === 0) {
+      return reply.status(422).send({ error: 'No items could be read. The receipt was not changed.', code: 'PARSE_ERROR' })
+    }
+
+    const currency = await resolveReceiptCurrency(read.parsed.currencyCode, fallbackCurrency)
+    const updated = await prisma.$transaction(async (tx) => {
+      // Guarded: confirming in another tab while this was reading wins
+      const claimed = await tx.receipt.updateMany({
+        where: { id: receipt.id, status: { not: 'CONFIRMED' }, deletedAt: null },
+        data: { status: 'DRAFT', rawText: read.rawText },
+      })
+      if (claimed.count === 0) return null
+      await tx.receiptLineItem.deleteMany({ where: { receiptId: receipt.id } })
+      return tx.receipt.update({ where: { id: receipt.id }, data: parsedReceiptData(read.parsed, currency), include: receiptInclude })
+    })
+    if (!updated) return reply.status(409).send(ALREADY_CONFIRMED)
+    return reply.send(serializeReceipt(updated))
+  })
+
+  // PUT /households/:id/receipts/:receiptId — the header and, optionally, edited lines, saved together
   fastify.put('/households/:id/receipts/:receiptId', { preHandler: authenticate }, async (request, reply) => {
     const receipt = await loadReceiptForHousehold(request, reply)
     if (!receipt) return
 
-    const body = UpdateReceiptSchema.safeParse(request.body)
+    const body = SaveReceiptSchema.safeParse(request.body)
     if (!body.success) return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(body.error) })
+    const { lineItems: lineEdits = [], ...header } = body.data
 
-    const headerError = await validateReceiptHeader(body.data, receipt.householdId, request.user.sub)
+    const headerError = await validateReceiptHeader(header, receipt.householdId, request.user.sub)
     if (headerError) return reply.status(400).send({ error: headerError })
+    const lineError = await validateLineEdits(lineEdits, receipt)
+    if (lineError) return reply.status(lineError.status).send({ error: lineError.error })
 
+    const config = lineEdits.some((edit) => edit.label !== undefined) ? await loadReceiptClassifierConfig(receipt.householdId) : null
     const updated = await prisma.$transaction(async (tx) => {
-      await applyReceiptHeader(tx, receipt.id, body.data)
+      await applyReceiptHeader(tx, receipt.id, header)
+      for (const { id, ...edit } of lineEdits) await applyLineItemUpdate(tx, id, edit, config)
       await syncReceiptTotalFromLines(tx, receipt.id)
       return tx.receipt.findUniqueOrThrow({ where: { id: receipt.id }, include: receiptInclude })
     })
+    await learnFromCorrections(receipt, updated)
 
     return reply.send(serializeReceipt(updated))
   })
@@ -433,6 +461,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       await syncReceiptTotalFromLines(tx, receipt.id)
       return line
     })
+    await learnFromCorrections(receipt, { ...receipt, lineItems: [updated] })
     return reply.send(serializeLineItem(updated))
   })
 
@@ -489,7 +518,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
     // Confirming teaches the classifier; doing it twice would count the same
     // receipt twice (and could promote noise tokens), so it happens once.
     if (receipt.status === 'CONFIRMED') {
-      return reply.status(409).send({ error: 'This receipt is already confirmed', code: 'RECEIPT_ALREADY_CONFIRMED' })
+      return reply.status(409).send(ALREADY_CONFIRMED)
     }
 
     const header = body.data?.receipt
@@ -498,12 +527,8 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       const headerError = await validateReceiptHeader(header, receipt.householdId, request.user.sub)
       if (headerError) return reply.status(400).send({ error: headerError })
     }
-    for (const edit of lineEdits) {
-      const existing = receipt.lineItems.find((item) => item.id === edit.id)
-      if (!existing) return reply.status(404).send({ error: 'Receipt line item not found' })
-      const lineError = await validateLineItemUpdate(edit, existing, receipt.householdId)
-      if (lineError) return reply.status(400).send({ error: `${existing.label}: ${lineError}` })
-    }
+    const lineError = await validateLineEdits(lineEdits, receipt)
+    if (lineError) return reply.status(lineError.status).send({ error: lineError.error })
 
     const config = lineEdits.some((edit) => edit.label !== undefined) ? await loadReceiptClassifierConfig(receipt.householdId) : null
     const confirmed = await prisma.$transaction(async (tx) => {
@@ -519,7 +544,7 @@ export async function receiptRoutes(fastify: FastifyInstance) {
       return tx.receipt.findUniqueOrThrow({ where: { id: receipt.id }, include: receiptInclude })
     })
     if (!confirmed) {
-      return reply.status(409).send({ error: 'This receipt is already confirmed', code: 'RECEIPT_ALREADY_CONFIRMED' })
+      return reply.status(409).send(ALREADY_CONFIRMED)
     }
 
     await learnReceiptMappings({
@@ -589,6 +614,60 @@ function buildReceiptFileCandidates(receiptId: string, householdId: string, ext:
   const safeReceiptId = assertSafeStorageSegment(receiptId, 'receiptId')
   const legacyPath = path.join(path.resolve(UPLOAD_DIR), 'receipts', safeHouseholdId, `${safeReceiptId}.${ext}`)
   return currentPath === legacyPath ? [currentPath] : [currentPath, legacyPath]
+}
+
+/** Path of the uploaded original, or null when there is none (pasted text) or it is gone. */
+function storedReceiptFile(receipt: { id: string; householdId: string; sourceStoragePath: string | null; sourceMimeType: string | null }): string | null {
+  const ext = receipt.sourceStoragePath && receipt.sourceMimeType ? getReceiptFileExtension(receipt.sourceMimeType) : null
+  if (!ext) return null
+  return buildReceiptFileCandidates(receipt.id, receipt.householdId, ext).find((candidate) => fs.existsSync(candidate)) ?? null
+}
+
+function parseRawText(rawText: string, householdId: string, config: ReceiptClassifierConfig, fallbackCurrency: string): Promise<ParsedReceipt> {
+  return parseReceipt({
+    rawText: correctReceiptOcrText(rawText, config) || rawText,
+    displayRawText: rawText,
+    fallbackCurrency,
+  }, householdId, config)
+}
+
+/** Runs OCR on a stored receipt and parses the result; never throws, so an upload always leaves a draft. */
+async function readStoredReceipt(request: FastifyRequest, args: {
+  householdId: string
+  filePath: string
+  fileName: string
+  mimeType: ReceiptMimeType
+  fallbackCurrency: string
+}): Promise<{ rawText: string; parsed: ParsedReceipt }> {
+  const ocr = await extractReceiptOcrText({ filePath: args.filePath, mimeType: args.mimeType })
+  try {
+    const config = await loadReceiptClassifierConfig(args.householdId)
+    const parsed = await parseReceipt({
+      rawText: (ocr.rawText && correctReceiptOcrText(ocr.rawText, config)) || ocr.rawText || undefined,
+      displayRawText: ocr.rawText || undefined,
+      fileName: args.fileName,
+      mimeType: args.mimeType,
+      fileBase64: args.mimeType.startsWith('image/') ? fs.readFileSync(args.filePath).toString('base64') : undefined,
+      fallbackCurrency: args.fallbackCurrency,
+    }, args.householdId, config)
+    return { rawText: ocr.rawText, parsed: { ...parsed, notes: [...ocr.notes, ...parsed.notes] } }
+  } catch (err) {
+    request.log.warn({ err }, 'Receipt parsing failed')
+    return {
+      rawText: ocr.rawText,
+      parsed: {
+        merchantName: args.fileName.replace(/\.[^.]+$/, ''),
+        purchaseDate: null,
+        totalAmount: null,
+        taxAmount: null,
+        feeAmount: null,
+        currencyCode: args.fallbackCurrency,
+        confidence: 'LOW',
+        notes: [...ocr.notes, 'Receipt parsing failed. Review the stored receipt manually.'],
+        lineItems: [],
+      },
+    }
+  }
 }
 
 function assertSafeStorageSegment(value: string, label: string): string {
@@ -721,6 +800,28 @@ async function validateLineItemUpdate(data: LineItemUpdate, existing: ExistingLi
   return null
 }
 
+/** Null when every edit is of a line on this receipt and valid. */
+async function validateLineEdits(edits: z.infer<typeof LineItemEditsSchema>, receipt: ReceiptWithLines): Promise<{ status: 400 | 404; error: string } | null> {
+  for (const edit of edits) {
+    const existing = receipt.lineItems.find((item) => item.id === edit.id)
+    if (!existing) return { status: 404, error: 'Receipt line item not found' }
+    const error = await validateLineItemUpdate(edit, existing, receipt.householdId)
+    if (error) return { status: 400, error: `${existing.label}: ${error}` }
+  }
+  return null
+}
+
+/** A category corrected after confirming is learned too; confirming had taught the wrong one. */
+async function learnFromCorrections(before: ReceiptWithLines, after: ReceiptWithLines) {
+  if (before.status !== 'CONFIRMED') return
+  const corrected = after.lineItems.filter((line) => {
+    const old = before.lineItems.find((item) => item.id === line.id)
+    return old && (old.categoryId !== line.categoryId || old.subcategoryId !== line.subcategoryId)
+  })
+  if (corrected.length === 0) return
+  await learnReceiptMappings({ householdId: after.householdId, merchantName: after.merchantName, items: corrected, learnTerms: false })
+}
+
 async function applyLineItemUpdate(tx: PrismaTx, lineItemId: string, data: LineItemUpdate, config: ReceiptClassifierConfig | null) {
   // Changing (or clearing) the category drops a subcategory that isn't re-specified
   const clearsSubcategory = data.categoryId !== undefined && data.subcategoryId === undefined
@@ -755,9 +856,10 @@ async function syncReceiptTotalFromLines(client: PrismaTx | typeof prisma, recei
 }
 
 /** True when the printed total is known and the line items don't add up to it. */
-export function isTotalMismatch(totalAmount: Prisma.Decimal | null, printedTotal: Prisma.Decimal | null): boolean {
+export function isTotalMismatch(totalAmount: Prisma.Decimal | null, printedTotal: Prisma.Decimal | null, currencyCode?: string): boolean {
   if (printedTotal == null || totalAmount == null) return false
-  return new Decimal(totalAmount.toString()).minus(new Decimal(printedTotal.toString())).abs().gt(new Decimal('0.01'))
+  return new Decimal(totalAmount.toString()).minus(new Decimal(printedTotal.toString())).abs()
+    .gt(new Decimal(currencyCode === 'DKK' ? '0.25' : '0.01')) // Danish cash totals are rounded to the nearest 50 øre
 }
 
 const lineItemInclude = {
@@ -782,7 +884,7 @@ function serializeReceipt(receipt: ReceiptWithLines) {
     purchaseDate: receipt.purchaseDate ? receipt.purchaseDate.toISOString().slice(0, 10) : null,
     totalAmount: receipt.totalAmount?.toString() ?? null,
     printedTotal: receipt.printedTotal?.toString() ?? null,
-    totalMismatch: isTotalMismatch(receipt.totalAmount, receipt.printedTotal),
+    totalMismatch: isTotalMismatch(receipt.totalAmount, receipt.printedTotal, receipt.currencyCode),
     taxAmount: receipt.taxAmount?.toString() ?? null,
     feeAmount: receipt.feeAmount?.toString() ?? null,
     hasSourceFile: Boolean(receipt.sourceStoragePath),
@@ -794,14 +896,14 @@ function serializeReceiptSummary(receipt: ReceiptSummaryRow) {
   const itemTotal = receipt.lineItems
     .filter((item) => !item.isIgnored)
     .reduce((sum, item) => sum.plus(item.amount), new Decimal(0))
-  const lowConfidenceCount = receipt.lineItems.filter((item) => item.confidence === 'LOW' || !item.categoryId).length
+  const lowConfidenceCount = receipt.lineItems.filter((item) => !item.isIgnored && (item.confidence === 'LOW' || !item.categoryId)).length
   return {
     id: receipt.id,
     merchantName: receipt.merchantName,
     purchaseDate: receipt.purchaseDate ? receipt.purchaseDate.toISOString().slice(0, 10) : null,
     totalAmount: receipt.totalAmount?.toString() ?? null,
     printedTotal: receipt.printedTotal?.toString() ?? null,
-    totalMismatch: isTotalMismatch(receipt.totalAmount, receipt.printedTotal),
+    totalMismatch: isTotalMismatch(receipt.totalAmount, receipt.printedTotal, receipt.currencyCode),
     currencyCode: receipt.currencyCode,
     status: receipt.status,
     confidence: receipt.confidence,

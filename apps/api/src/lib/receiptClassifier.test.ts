@@ -46,6 +46,7 @@ const categories = [
 describe('receiptClassifier', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    prismaMock.receiptCategoryMapping.upsert.mockClear()
     delete process.env.RECEIPT_AI_CATEGORIZE
     delete process.env.LOCAL_AI_BASE_URL
     delete process.env.LOCAL_AI_MODEL
@@ -130,7 +131,7 @@ describe('receiptClassifier', () => {
   it('tries household fuzzy mappings before global fuzzy mappings', async () => {
     prismaMock.receiptCategoryMapping.findMany.mockResolvedValue([
       mapping({ scopeKey: 'system', householdId: null, normalizedLabel: 'organic milk', merchantKey: 'netto', categoryId: 'cat-food', subcategoryId: 'sub-food', hitCount: 20 }),
-      mapping({ normalizedLabel: 'organic whole malk', merchantKey: 'netto', categoryId: 'cat-transport', subcategoryId: 'sub-fuel', hitCount: 1 }),
+      mapping({ normalizedLabel: 'organic whole mi1k', merchantKey: 'netto', categoryId: 'cat-transport', subcategoryId: 'sub-fuel', hitCount: 1 }),
     ])
 
     const receipt = await applyCategorySuggestions(baseReceipt('Netto', [
@@ -258,6 +259,57 @@ describe('receiptClassifier', () => {
 
     expect(receipt.lineItems[0].categoryId).toBeUndefined()
     expect(receipt.notes.at(-1)).toContain('Local AI categorizer failed with 500')
+  })
+
+  it('does not let one shared word decide', async () => {
+    prismaMock.receiptCategoryMapping.findMany.mockResolvedValue([
+      mapping({ normalizedLabel: 'hakket oksekød', categoryId: 'cat-food', subcategoryId: 'sub-meat' }),
+      mapping({ normalizedLabel: 'ost', categoryId: 'cat-transport', subcategoryId: 'sub-fuel' }),
+    ])
+    const receipt = await applyCategorySuggestions(baseReceipt('Netto', [
+      item('Hakkede tomater', 'hakkede tomater'),
+      item('Grillpølser ost', 'grillpølser ost'),
+    ]), 'household-1')
+    expect(receipt.lineItems[0].subcategoryId).toBe('sub-food')
+    expect(receipt.lineItems[1].subcategoryId).toBe('sub-meat')
+  })
+
+  it('uses the latest choice when shops disagree', async () => {
+    prismaMock.receiptCategoryMapping.findMany.mockResolvedValue([
+      mapping({ normalizedLabel: 'mystery', merchantKey: 'rema', categoryId: 'cat-transport', subcategoryId: null, lastUsedAt: new Date('2026-01-01') }),
+      mapping({ normalizedLabel: 'mystery', merchantKey: 'netto', categoryId: 'cat-food', subcategoryId: null, lastUsedAt: new Date('2026-06-01') }),
+    ])
+    const receipt = await applyCategorySuggestions(baseReceipt('Lidl', [item('Mystery', 'mystery')]), 'household-1')
+    expect(receipt.lineItems[0].categoryId).toBe('cat-food')
+  })
+
+  it('marks unknown products in a supermarket for review instead of filing them quietly', async () => {
+    const receipt = await applyCategorySuggestions(baseReceipt('Netto', [item('Mystery item', 'mystery item')]), 'household-1')
+    expect(receipt.lineItems[0]).toMatchObject({ categoryId: 'cat-food', confidence: 'LOW' })
+  })
+
+  it('keeps a line with a doubtful amount for review however sure the category is', async () => {
+    const receipt = await applyCategorySuggestions(baseReceipt('Netto', [{ ...item('Kylling', 'kylling'), amountUncertain: true }]), 'household-1')
+    expect(receipt.lineItems[0]).toMatchObject({ subcategoryId: 'sub-meat', confidence: 'LOW' })
+  })
+
+  it('puts a discount on the whole receipt where most of the money went', async () => {
+    const receipt = await applyCategorySuggestions(baseReceipt('Shop', [
+      { ...item('Diesel', 'diesel'), amount: 300 },
+      item('Kylling', 'kylling'),
+      { ...item('Rabat', 'rabat'), amount: -20, isDiscount: true },
+    ]), 'household-1')
+    expect(receipt.lineItems[2]).toMatchObject({ categoryId: 'cat-transport', subcategoryId: null })
+  })
+
+  it('learns a renamed line under the name the shop prints too', async () => {
+    await learnReceiptMappings({
+      householdId: 'household-1',
+      merchantName: 'Netto',
+      items: [{ originalText: 'KYLLINGEBRYST 45,00 / RABAT -5,00', label: 'Chicken', normalizedLabel: 'chicken', categoryId: 'cat-food', subcategoryId: 'sub-meat' }],
+    })
+    const labels = prismaMock.receiptCategoryMapping.upsert.mock.calls.map(([args]) => args.create.normalizedLabel)
+    expect(labels).toEqual(expect.arrayContaining(['kyllingebryst', 'chicken']))
   })
 
   it('does not learn OCR alias source words as noise tokens', async () => {

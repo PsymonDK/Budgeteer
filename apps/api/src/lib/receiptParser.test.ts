@@ -19,7 +19,7 @@ describe('receiptParser', () => {
       ].join('\n'),
     })
 
-    expect(receipt.merchantName).toBe('Netto Copenhagen')
+    expect(receipt.merchantName).toBe('Netto')
     expect(receipt.purchaseDate).toBe('2026-05-18')
     expect(receipt.currencyCode).toBe('DKK')
     expect(receipt.totalAmount).toBe(37.45)

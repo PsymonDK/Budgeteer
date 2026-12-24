@@ -69,8 +69,24 @@ async function extractImageText(filePath: string, deadline: number): Promise<str
   }
 }
 
+/** The text a digital PDF (an e-receipt) already contains, or '' for a scanned one. */
+async function readPdfTextLayer(filePath: string, maxPages: number): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync('pdftotext', ['-layout', '-enc', 'UTF-8', '-f', '1', '-l', String(maxPages), filePath, '-'], {
+      timeout: Math.max(1, Number(process.env.RECEIPT_OCR_TIMEOUT_MS ?? 45_000)),
+      maxBuffer: 8 * 1024 * 1024,
+    })
+    // A few priced lines show it is the receipt itself, not a stamp on a scan
+    return (stdout.match(/\p{L}.*\d[.,]\d{2}\b/gu) ?? []).length >= 2 ? stdout.replace(/\f/g, '\n') : ''
+  } catch {
+    return ''
+  }
+}
+
 async function extractPdfText(filePath: string, deadline: number): Promise<string> {
   const maxPages = Math.max(1, Number(process.env.RECEIPT_OCR_MAX_PDF_PAGES ?? 3))
+  const textLayer = await readPdfTextLayer(filePath, maxPages)
+  if (textLayer) return textLayer
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'budgeteer-receipt-ocr-'))
   const outputPrefix = path.join(tempDir, 'page')
 
@@ -195,7 +211,13 @@ async function runTesseract(filePath: string, psm: string, lang: string, maxMs: 
     lang,
     '--psm',
     psm,
-  ], { maxBuffer: 8 * 1024 * 1024, timeout })
+  ], {
+    maxBuffer: 8 * 1024 * 1024,
+    timeout,
+    // Tesseract's own threads fight over the CPU: one page takes as long with one thread,
+    // but several at once (a PDF's pages, two uploads) used to run into the time limit
+    env: { ...process.env, OMP_THREAD_LIMIT: '1' },
+  })
 
   return stdout
 }

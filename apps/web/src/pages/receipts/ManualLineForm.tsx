@@ -19,7 +19,7 @@ export function ManualLineForm({ draft, setDraft, categories, subcategories, onS
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); onSubmit() }}
-      className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[minmax(150px,1.4fr)_72px_96px_minmax(120px,1fr)_minmax(120px,1fr)_auto] gap-2 border border-gray-800 rounded-xl p-3"
+      className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[minmax(0,1.3fr)_64px_88px_minmax(0,1fr)_minmax(0,1fr)_72px] gap-2 border border-gray-800 rounded-xl p-3"
     >
       <label className="min-w-0">
         <span className="block text-xs font-medium text-gray-400 mb-1.5">Item</span>
@@ -77,8 +77,8 @@ export function ManualLineForm({ draft, setDraft, categories, subcategories, onS
       </label>
       <div className="flex items-end md:col-span-2 2xl:col-span-1">
         <button type="submit" disabled={isPending} className={`${primaryBtn} w-full flex items-center justify-center gap-2`}>
-          <Plus size={16} />
-          Add line
+          <Plus size={16} className="shrink-0 2xl:hidden" />
+          <span>Add<span className="2xl:sr-only"> line</span></span>
         </button>
       </div>
     </form>
