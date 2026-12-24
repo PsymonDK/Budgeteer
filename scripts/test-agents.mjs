@@ -32,7 +32,7 @@ const READ_TOOLS = [
 const CHANGE_TOOLS = [
   'list_categories_and_accounts', 'prepare_expense', 'prepare_price_change', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
   'prepare_tax_card', 'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_transfer', 'prepare_removal',
-  'list_trash', 'prepare_restore', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
+  'list_trash', 'prepare_restore', 'add_receipt', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
 ]
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
@@ -813,6 +813,53 @@ async function runTests(t, session) {
     await roundTrip('prepare_price_change', { id: bill.id, amount: 275, month, appliesTo: 'FROM_THIS_MONTH_ON' }, paid, (after) => assert.deepEqual(after, [['PAID', paymentId]]))
   })
 
+  await t.test('uploads a receipt, which becomes a draft', onlyDisposable, async () => {
+    const upload = async (address, bytes, name, type) => {
+      assert.ok(address.startsWith(`${BASE}/receipt-uploads/`), address)
+      const form = new FormData()
+      form.append('file', new Blob([bytes], { type }), name)
+      const response = await fetch(address, { method: 'POST', body: form })
+      return { status: response.status, body: await response.json() }
+    }
+    const newAddress = async () => (await agent.call('add_receipt')).address
+    const receipts = () => app(session, 'GET', `/households/${household.id}/receipts`)
+    const before = await receipts()
+    const consumption = () => app(session, 'GET', `/households/${household.id}/receipts/summary?period=allTime`)
+    const spent = await consumption()
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+    const address = await newAddress()
+    const { status, body } = await upload(address, png, 'made-up receipt.png', 'image/png')
+    assert.equal(status, 201, JSON.stringify(body))
+    assert.equal(body.status, 'DRAFT')
+    const [added, ...rest] = (await receipts()).filter((r) => !before.some((b) => b.id === r.id))
+    assert.equal(rest.length, 0)
+    assert.equal(added.id, body.id)
+    assert.equal(added.uploadedBy.id, me.id)
+    assert.deepEqual(await consumption(), spent, 'a draft counted')
+
+    // One file per address, and only what the app accepts
+    assert.equal((await upload(address, png, 'again.png', 'image/png')).status, 410)
+    assert.equal((await upload(`${BASE}/receipt-uploads/guess`, png, 'a.png', 'image/png')).status, 410)
+    assert.equal((await upload(await newAddress(), Buffer.from('not a picture'), 'a.jpg', 'image/jpeg')).status, 400)
+    assert.equal((await upload(await newAddress(), png, 'a.heic', 'image/heic')).status, 400)
+    assert.equal((await upload(await newAddress(), Buffer.concat([png, Buffer.alloc(11 * 1024 * 1024)]), 'big.png', 'image/png')).status, 413)
+    assert.equal((await receipts()).length, before.length + 1)
+
+    // Nothing around it, and nothing further with it
+    assert.equal((await refusal(token, 'POST', `/households/${household.id}/receipts/upload`)).status, 403)
+    assert.equal((await refusal(token, 'POST', `/households/${household.id}/receipts/${added.id}/confirm`)).status, 403)
+    assert.equal((await refusal(token, 'PUT', `/households/${household.id}/receipts/${added.id}`)).status, 403)
+    assert.equal((await refusal(readOnlyToken, 'POST', `/households/${household.id}/receipts/upload-links`)).status, 403)
+
+    // An address stops working with the token that asked for it
+    const short = await app(session, 'POST', '/users/me/api-tokens', { name: MARK, scope: 'WRITE', expiresInDays: 1, currentPassword: password })
+    const { address: orphan } = await connect(short.token).call('add_receipt')
+    const { id: shortId } = (await app(session, 'GET', '/users/me/api-tokens')).find((x) => short.token.startsWith(x.hint))
+    await app(session, 'DELETE', `/users/me/api-tokens/${shortId}`)
+    assert.equal((await upload(orphan, png, 'a.png', 'image/png')).status, 410)
+  })
+
   await t.test('takes a payment off the list, and undoes it', onlyDisposable, async () => {
     const payment = async () => (await agent.call('get_month_overview')).payments.find((p) => p.label === 'Made-up manual bill')
     const { paymentId, status } = await payment()
@@ -878,6 +925,7 @@ async function runTests(t, session) {
     const [theirTransfer] = await app(other, 'GET', `/budget-years/${year.id}/transfers`)
     if (theirTransfer) assert.match(await agent.refused('prepare_transfer', { transferId: theirTransfer.id, status: 'PAID' }), /Transfer not found/)
     await agent.refused('list_trash', { householdId: theirs.id })
+    await agent.refused('add_receipt', { householdId: theirs.id })
     await app(other, 'DELETE', `/budget-years/${year.id}/expenses/${expense.id}`)
     await agent.refused('prepare_restore', { record: 'EXPENSE', id: expense.id })
     const [theirSalary] = await app(other, 'GET', `/jobs/${job.id}/salary`)

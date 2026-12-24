@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Agents can add receipts (#344)** — ask an agent to add a receipt from a photo or PDF on your computer. Budgeteer reads it as usual and it becomes a draft that you review and confirm under Receipts. Agents can't change its categories or confirm it. This needs an agent that can run commands where the file is, such as Claude Code.
 - **Read a receipt again (#341)** — **Read again** on a draft reads it with the current version and replaces its details and lines, so receipts added before this improvement can benefit from it. Confirmed receipts are not changed.
 - **E-receipts as PDF (#341)** — a PDF that already contains its text is read directly instead of as a picture, which is quicker and makes no reading mistakes.
 - **Money back on receipts (#341)** — bottle returns, refunds and discounts on the whole receipt are kept as negative lines, so the lines add up to the total. Bottle deposits have their own subcategory, **Bottle deposit**.
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shops have one name (#341)** — a known chain is called the same whatever the branch, so what you teach in one is used in all.
 
 ### Fixed
+- **Receipt files over 10 MB (#344)** — a file above the limit could be stored cut off, so it was read wrong or couldn't be opened. It is now refused with a message.
 - **Photos of receipts (#341)** — the photo is straightened, cropped to the paper and evenly lit before it is read. Several pages or uploads at once no longer run into the time limit.
 - **Lines that were wrong or missing (#341)** — discounts under a quantity line, prices followed by a VAT letter (Lidl), item numbers in names, and quantities above or below the product. Points, savings and VAT lines after the total are no longer purchases, and "Bonus i alt" or "Rabat i alt" is no longer the total.
 - **What a receipt teaches (#341)** — a renamed product is recognized next time, a category corrected after confirming is remembered, and ignoring a line no longer hides other products that share a word with it.

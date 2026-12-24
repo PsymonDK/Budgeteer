@@ -83,7 +83,7 @@ npm run build       # API and web production builds
 
 `npm run test:agents` tests agent access end to end: it connects to a running Budgeteer over MCP, as an AI agent does, and reads, proposes, saves, checks and undoes made-up changes, misread payslips included. CI runs it on a fresh demo database. No AI model is involved, so it can't tell how well a model reads a payslip or whether it asks before saving.
 
-It signs in as the demo user `alice@demo.local` on this computer only. It works in a simulation and a job of its own, and removes them afterwards, also when a test fails. A run makes about 230 requests as an agent, so with the default rate limit four runs fit in 15 minutes.
+It signs in as the demo user `alice@demo.local` on this computer only. It works in a simulation and a job of its own, and removes them afterwards, also when a test fails. With the default rate limit, one run fits in 15 minutes.
 
 | Variable | Default | Description |
 |---|---|---|

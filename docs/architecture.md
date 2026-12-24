@@ -590,6 +590,8 @@ DELETE /households/:id/accounts/:accountId
 GET    /households/:id/receipt-subcategories
 POST   /households/:id/receipts/parse
 POST   /households/:id/receipts/upload
+POST   /households/:id/receipts/upload-links           # WRITE token only; a one-time address for one file
+POST   /receipt-uploads/:token                         # no auth, the token is the permission; multipart file, becomes a draft (410 LINK_EXPIRED)
 GET    /households/:id/receipts
 GET    /households/:id/receipts/summary?period=allTime|currentMonth|previousMonth|currentQuarter|previousQuarter|currentYear|previousYear|last12Months|custom
 GET    /households/:id/receipt-mappings/export-kit
@@ -700,7 +702,14 @@ GET    /config
 - `revokeAllSessions` (password change or reset, role change, deactivation) revokes the user's tokens too
 - `/mcp` (`routes/mcp.ts`, tools in `lib/mcpServer.ts`) serves the Model Context Protocol over Streamable HTTP without keeping sessions. In Docker it is `/api/mcp` on the web port; nginx answers 404 under `/.well-known/` so clients looking for OAuth details don't get the app's HTML
 - Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`, `get_month_overview`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
-- A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_price_change`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_tax_card`, `prepare_bonus`, `prepare_job`, `prepare_income_share`, `prepare_payment`, `prepare_transfer`, `prepare_removal`, `list_trash`, `prepare_restore`, `review_changes`, `save_changes`, `list_recent_changes` and `undo_change`
+- A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_price_change`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_tax_card`, `prepare_bonus`, `prepare_job`, `prepare_income_share`, `prepare_payment`, `prepare_transfer`, `prepare_removal`, `list_trash`, `prepare_restore`, `add_receipt`, `review_changes`, `save_changes`, `list_recent_changes` and `undo_change`
+
+### Receipts from agents
+
+- MCP carries text, and an agent would have to write a photo out as base64. So `add_receipt` returns a one-time address (`lib/receiptUploadLinks.ts`, in memory, 10 minutes) and the agent sends the file there itself, for example with curl. That needs an agent that can run a command on the computer with the file
+- The address is the permission. It takes one file, for one household, and only while the access token that asked for it still works
+- The file goes through the same checks and reading as an upload in the app and becomes a `DRAFT`, so it counts nowhere until a member confirms it. It is therefore not prepared and confirmed like the changes below
+- The address is built from what the agent used to reach the API: nginx passes the host with its port (`X-Forwarded-Host`) and the `/api` prefix (`X-Forwarded-Prefix`)
 
 ### Changes by agents
 
@@ -717,4 +726,4 @@ GET    /config
 - The household transfer (`TRANSFER`) can be marked with another amount than planned. In that case the planned amounts of later months can change, as in the app; undo calculates them again
 - `RESTORE` takes a record out of the trash, whoever removed it, and undo puts it back there. It is refused when the record was restored or changed in the meantime
 - Misread figures: a payslip needs its deduction lines, and gross minus the lines, plus any reimbursements in the payment, must be the net within 1. The saved net leaves reimbursements out. Warnings, which never block: gross or net more than 20% from the usual, a factor of 5 or more (decimal separator), AM-bidrag that isn't 8%, a period far from now, a month or date that already has pay, an entry with the same name, a similar bonus, a tax rate or deduction that is unlikely, a pension percentage that isn't round, a net from the tax card that isn't the payslip's
-- Not possible for agents: receipts, accounts and categories, budget years, settings. A new kind of change needs an `AgentChangeKind`, its fields in `lib/agentChanges.ts`, and its route in `APPLY_ROUTES`
+- Not possible for agents: reviewing, categorising and confirming receipts, accounts and categories, budget years, settings. A new kind of change needs an `AgentChangeKind`, its fields in `lib/agentChanges.ts`, and its route in `APPLY_ROUTES`
