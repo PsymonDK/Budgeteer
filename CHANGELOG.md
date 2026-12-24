@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-24 — Receipts and agent access
+
 ### Added
 - **Read a receipt again (#341)** — **Read again** on a draft reads it with the current version and replaces its details and lines, so receipts added before this improvement can benefit from it. Confirmed receipts are not changed.
 - **E-receipts as PDF (#341)** — a PDF that already contains its text is read directly instead of as a picture, which is quicker and makes no reading mistakes.
