@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-24 — Price changes in one step, and a whole month at once
+
 ### Added
 - **A new price from a month on, or for one month (#332)** — an expense whose price changes is still a new line in the budget, but you no longer have to split it yourself. Choose **New price** on an expense, then the price, the month, and whether it applies from then on or only that month. The old line ends, the new one starts, and months already paid stay paid. Next year's budget and the forecast use only the latest price, for the whole year, and leave out prices for one month. An agent asks which of these you mean, or whether the price is for the whole year, makes the lines as one change, and can undo it in one step. Lines you split by hand earlier are not linked, so they are copied as before.
 - **An agent can handle a whole month at once (#330)** — give your agent the month's payslips and bills. It compares them with what Budgeteer expects for the month, finds what is missing or has changed, and shows one numbered list, with warnings and the new monthly totals, that you answer once. For this it can now also add or change a job, set how much of a job's income counts in a household, and mark a manual payment as paid. A new job and its payslip can be in the same list. Everything can be undone under Profile → Access; undoing a new job deletes it, once its pay and share are undone.
