@@ -31,7 +31,8 @@ const READ_TOOLS = [
 ]
 const CHANGE_TOOLS = [
   'list_categories_and_accounts', 'prepare_expense', 'prepare_price_change', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
-  'prepare_tax_card', 'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_removal', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
+  'prepare_tax_card', 'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_transfer', 'prepare_removal',
+  'list_trash', 'prepare_restore', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
 ]
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
@@ -678,6 +679,39 @@ async function runTests(t, session) {
     assert.deepEqual(await jobIds(), start)
   })
 
+  await t.test('restores from the trash, also what was removed in the app, and undoes it', async () => {
+    const trashed = async (record, matches) => (await agent.call('list_trash')).find((item) => item.record === record && matches(item))
+
+    const { recordId } = await saveNew('prepare_expense', { ...newExpense, label: 'Made-up removed', amount: 90, frequency: 'MONTHLY' })
+    assert.match(await agent.refused('prepare_restore', { record: 'EXPENSE', id: recordId }), /Not found in the trash/)
+    await app(session, 'DELETE', `/budget-years/${simulation}/expenses/${recordId}`)
+    const expense = await trashed('EXPENSE', (item) => item.id === recordId)
+    assert.equal(expense.label, 'Made-up removed')
+    assert.equal(expense.removedBy, me.name)
+    const { recordId: twin } = await saveNew('prepare_expense', { ...newExpense, label: 'made-up removed', amount: 90, frequency: 'MONTHLY' })
+    const prepared = await roundTrip('prepare_restore', { record: 'EXPENSE', id: recordId }, totals, (after, start) =>
+      assertAmount(after.expenses, Number(start.expenses) + 90))
+    assert.equal(prepared.action, 'RESTORE')
+    assert.equal(shown(prepared, 'Amount'), '90.00')
+    assert.match(warningsOf(prepared), /count twice/)
+    await app(session, 'DELETE', `/budget-years/${simulation}/expenses/${twin}`)
+
+    // Restored in the app meanwhile: there is nothing left to restore
+    const late = await agent.call('prepare_restore', { record: 'EXPENSE', id: recordId })
+    await app(session, 'POST', `/households/${household.id}/trash/expense/${recordId}/restore`)
+    assert.match((await agent.call('save_changes', { changeIds: [late.id] }))[0].error, /changed in Budgeteer after/)
+    await app(session, 'DELETE', `/budget-years/${simulation}/expenses/${recordId}`)
+
+    const { taxcard: [card], bonuses: [bonus], salary: [salary] } = await jobPay()
+    for (const [record, part, item] of [['TAX_CARD', 'taxcard', card], ['BONUS', 'bonuses', bonus], ['SALARY', 'salary', salary]]) {
+      if (!item) continue
+      await app(session, 'DELETE', `/jobs/${jobId}/${part}/${item.id}`)
+      assert.ok(await trashed(record, ({ id }) => id === item.id), `${record} is not in the trash`)
+      await roundTrip('prepare_restore', { record, id: item.id }, jobPay, (after, start) => assert.equal(after[part].length, start[part].length + 1))
+      await save(await agent.call('prepare_restore', { record, id: item.id }))
+    }
+  })
+
   await t.test('refuses a change that was not prepared and shown', async () => {
     const direct = await refusal(token, 'POST', `/budget-years/${simulation}/expenses`, newExpense)
     assert.equal(direct.code, 'API_TOKEN_PREPARE_FIRST')
@@ -779,6 +813,49 @@ async function runTests(t, session) {
     await roundTrip('prepare_price_change', { id: bill.id, amount: 275, month, appliesTo: 'FROM_THIS_MONTH_ON' }, paid, (after) => assert.deepEqual(after, [['PAID', paymentId]]))
   })
 
+  await t.test('takes a payment off the list, and undoes it', onlyDisposable, async () => {
+    const payment = async () => (await agent.call('get_month_overview')).payments.find((p) => p.label === 'Made-up manual bill')
+    const { paymentId, status } = await payment()
+    assert.equal(status, 'PAID')
+    assert.match(await agent.refused('prepare_payment', { paymentId, status: 'DISMISSED' }), /Pass a reason/)
+    assert.match(await agent.refused('prepare_payment', { paymentId, status: 'PENDING', reason: 'SKIPPED' }), /Pass a reason/)
+    const prepared = await roundTrip('prepare_payment', { paymentId, status: 'DISMISSED', reason: 'SKIPPED' }, async () => (await payment())?.status, (after) => assert.equal(after, 'DISMISSED'))
+    assert.equal(shown(prepared, 'Status'), 'Taken off the list (skipped this month)')
+    // Also from a payment that isn't paid, and with the other reason
+    await save(await agent.call('prepare_payment', { paymentId, status: 'PENDING' }))
+    await roundTrip('prepare_payment', { paymentId, status: 'DISMISSED', reason: 'PAID_ELSEWHERE' }, async () => (await payment())?.status, (after) => assert.equal(after, 'DISMISSED'))
+  })
+
+  await t.test('marks the household transfer as paid, and undoes it', onlyDisposable, async () => {
+    const stored = async () => (await app(session, 'GET', `/budget-years/${active.id}/transfers`))
+      .map(({ month, calculatedAmount, actualAmount, status, paidAt }) => ({ month, calculatedAmount, actualAmount, status, paidAt })).sort((a, b) => a.month - b.month)
+    const inMonth = async () => (await agent.call('get_month_overview')).transfer
+    const { transferId, plannedAmount, isPaid } = await inMonth()
+    if (isPaid) await save(await agent.call('prepare_transfer', { transferId, status: 'PENDING' }))
+    const planned = Number(plannedAmount)
+
+    const asPlanned = await roundTrip('prepare_transfer', { transferId, status: 'PAID' }, stored, async () => assert.equal((await inMonth()).isPaid, true))
+    assert.equal(shown(asPlanned, 'Status', 'from'), 'Not paid')
+    assertAmount(shown(asPlanned, 'Transferred amount'), planned)
+    const other = await roundTrip('prepare_transfer', { transferId, status: 'PAID', amount: planned + 100 }, stored, (after) => {
+      const row = after.find((r) => r.month === MONTH)
+      assert.equal(row.status, 'ADJUSTED')
+      assertAmount(row.actualAmount, planned + 100)
+    })
+    assert.match(warningsOf(other), /The planned amount is/)
+    assert.match(await agent.refused('prepare_transfer', { transferId, status: 'PENDING' }), /Nothing would change/)
+    assert.match(await agent.refused('prepare_transfer', { transferId, status: 'PENDING', amount: 5 }), /only with PAID/)
+
+    // Marked in the app meanwhile
+    const late = await agent.call('prepare_transfer', { transferId, status: 'PAID' })
+    await app(session, 'PATCH', `/budget-years/${active.id}/transfers/${transferId}/mark-paid`, { actualAmount: planned + 1 })
+    assert.match((await agent.call('save_changes', { changeIds: [late.id] }))[0].error, /changed in Budgeteer after/)
+    assert.equal((await refusal(token, 'PATCH', `/budget-years/${active.id}/transfers/${transferId}/mark-pending`)).status, 403)
+    // Paid with another amount: marking it as paid again keeps that amount
+    assert.match(await agent.refused('prepare_transfer', { transferId, status: 'PAID' }), /Nothing would change/)
+    await roundTrip('prepare_transfer', { transferId, status: 'PENDING' }, stored, async () => assert.equal((await inMonth()).isPaid, false))
+  })
+
   await t.test("can't reach another household or user", onlyDisposable, async () => {
     const first = await signIn(OTHER_USER, 'demo1234')
     const { session: other } = first.mustChangePassword ? await choosePassword(OTHER_USER, first.session) : first
@@ -798,6 +875,16 @@ async function runTests(t, session) {
     await agent.refused('prepare_income_share', { jobId, householdId: theirs.id, pct: 10 })
     const [theirPayment] = (await app(other, 'GET', `/budget-years/${year.id}/occurrences`)).items
     if (theirPayment) assert.match(await agent.refused('prepare_payment', { paymentId: theirPayment.id, status: 'PAID' }), /Payment not found/)
+    const [theirTransfer] = await app(other, 'GET', `/budget-years/${year.id}/transfers`)
+    if (theirTransfer) assert.match(await agent.refused('prepare_transfer', { transferId: theirTransfer.id, status: 'PAID' }), /Transfer not found/)
+    await agent.refused('list_trash', { householdId: theirs.id })
+    await app(other, 'DELETE', `/budget-years/${year.id}/expenses/${expense.id}`)
+    await agent.refused('prepare_restore', { record: 'EXPENSE', id: expense.id })
+    const [theirSalary] = await app(other, 'GET', `/jobs/${job.id}/salary`)
+    if (theirSalary) {
+      await app(other, 'DELETE', `/jobs/${job.id}/salary/${theirSalary.id}`)
+      assert.match(await agent.refused('prepare_restore', { record: 'SALARY', id: theirSalary.id }), /Job not found/)
+    }
     const mine = await agent.call('prepare_expense', newExpense)
     assert.equal((await refusal(other, 'POST', `/users/me/agent-changes/${mine.id}/undo`)).status, 404)
     assert.equal((await send('GET', `/users/me/agent-changes/prepared?ids=${mine.id}`, other)).status, 404)

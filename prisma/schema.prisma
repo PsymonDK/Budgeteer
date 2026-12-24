@@ -140,12 +140,16 @@ enum AgentChangeKind {
   TAX_CARD
   // A payslip that also becomes the tax card, the salary or both
   PAY_SETUP
+  // Marking a month's transfer into the budget account as paid
+  TRANSFER
 }
 
 enum AgentChangeAction {
   ADD
   UPDATE
   DELETE
+  // Taken out of the trash
+  RESTORE
 }
 
 enum AgentChangeStatus {

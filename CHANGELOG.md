@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Agents can handle tax cards and the whole payslip (#338)** — an agent can add, change or remove your tax card, for example when you paste the one for the new year, and shows how the net of each salary, payslip and bonus calculated from it changes before you say yes. It can also use a payslip as the tax card and the salary from that month on, like the payslip import in the app: all of it is saved together or not at all, and one undo puts everything back.
+- **Agents can handle the monthly routine (#339)** — an agent can mark the household's transfer into the budget account as paid, also with another amount than planned, and take a bill off a month's list because it was paid elsewhere or is skipped. It can also show what is in the trash and restore it, including what you removed in the app yourself. As with all other changes, you see each one before it is saved and can undo it.
 
 ### Fixed
 - **Agents dropped pay parts and the employer's pension (#338)** — when an agent replaced a payslip or entered a raise for pay that is split into parts, the parts and the employer's pension disappeared without a warning, and the net from the tax card could then be wrong. Both are now read, shown and kept. When the gross changes, the agent has to ask for the new parts.
