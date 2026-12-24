@@ -3,6 +3,7 @@ import { FormError } from '../../components/FormError'
 import { inputClass, primaryBtn, secondaryBtn } from '../../lib/styles'
 import { DeductionPanel } from './DeductionPanel'
 import { MONTHS } from './helpers'
+import { PayPartsEditor } from './PayPartsEditor'
 import type { Job } from './types'
 import type { OverrideEditor } from './useIncomeEditors'
 import { StickyActions } from '../../components/StickyActions'
@@ -36,7 +37,7 @@ export function OverrideModal({ editor, jobs, baseCurrency }: { editor: Override
             <div>
               <label htmlFor="override-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
               <input id="override-modal-gross-month" type="number" value={overrideForm.grossAmount} onChange={(e) => setOverrideForm({ ...overrideForm, grossAmount: e.target.value })}
-                required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
+                readOnly={overrideForm.payParts.length > 0} required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
             </div>
             {overrideJob?.country !== 'DK' && (
               <div>
@@ -47,6 +48,9 @@ export function OverrideModal({ editor, jobs, baseCurrency }: { editor: Override
             )}
           </div>
         </div>
+        {overrideJob?.country === 'DK' && (
+          <PayPartsEditor parts={overrideForm.payParts} gross={overrideForm.grossAmount} onChange={(payParts, grossAmount) => setOverrideForm({ ...overrideForm, payParts, grossAmount })} />
+        )}
         <div>
           <label htmlFor="override-modal-note" className="block text-xs font-medium text-gray-400 mb-1">Note <span className="text-gray-500">(optional)</span></label>
           <input id="override-modal-note" type="text" value={overrideForm.note} onChange={(e) => setOverrideForm({ ...overrideForm, note: e.target.value })}

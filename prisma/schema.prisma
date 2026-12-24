@@ -316,6 +316,8 @@ model SalaryRecord {
   effectiveFrom  DateTime
   currencyCode   String?
   rateUsed       Decimal? @db.Decimal(18, 6)
+  // What the gross consists of, with whether pension is calculated from it: [{ label, amount, pensionable }]
+  payParts               Json?
   // Payslip deduction breakdown
   payslipLines           Json?
   pensionEmployerMonthly Decimal? @db.Decimal(10, 2)
@@ -337,6 +339,8 @@ model MonthlyIncomeOverride {
   grossAmount Decimal  @db.Decimal(10, 2)
   netAmount   Decimal  @db.Decimal(10, 2)
   note        String?
+  // What the gross consists of, with whether pension is calculated from it: [{ label, amount, pensionable }]
+  payParts               Json?
   // Payslip deduction breakdown
   payslipLines           Json?
   pensionEmployerMonthly Decimal? @db.Decimal(10, 2)
@@ -397,7 +401,12 @@ model TaxCardSettings {
   pensionEmployeePct   Decimal? @db.Decimal(5, 2)
   pensionEmployerPct   Decimal? @db.Decimal(5, 2)
   atpAmount            Decimal? @db.Decimal(10, 2)
+  // Fixed deductions before tax (salary sacrifice): [{ label, monthlyAmount }]
   bruttoItems          Json?
+  // Taxed but not paid out, such as a company car: [{ label, monthlyAmount, pensionable }]
+  benefitItems         Json?
+  // Fixed deductions after tax, such as canteen: [{ label, monthlyAmount }]
+  netItems             Json?
   // Soft delete (trash): hidden from normal queries, restorable
   deletedAt       DateTime?
   deletedByUserId String?

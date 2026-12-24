@@ -2,14 +2,14 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
 import { Prisma } from '@prisma/client'
-import { prisma, notDeleted } from '../lib/prisma'
+import { prisma, notDeleted, type PrismaTx } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { calcIncomeForYearDetailed, getIncomeReferenceDate, JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
 import { getLatestRate, BASE_CURRENCY } from '../lib/currency'
 import { assertHouseholdAccess, getActiveMembership } from '../lib/ownership'
 import { toNum } from '../lib/decimal'
-import { calcDanishDeductions, PayslipLine } from '../lib/taxCalcDK'
-import { bonusNetFromTaxCard, buildIncomeHistory, currentAndNextSalary, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate } from '../lib/jobIncome'
+import { calcDanishDeductions, PayPart, PayslipLine } from '../lib/taxCalcDK'
+import { bonusNetFromTaxCard, buildIncomeHistory, currentAndNextSalary, isJobActiveInMonth, monthStartUTC, pickTaxCardAt, taxCardToInput, yearMonthOfLocalDate, yearMonthOfStoredDate } from '../lib/jobIncome'
 import { pickDefaultBudgetYear } from '../lib/budgetYearSelection'
 import { computeIncomeShares, formatSharePct } from '../lib/incomeShare'
 
@@ -35,7 +35,7 @@ export const UpdateJobSchema = JobBaseSchema.partial().refine(
   { message: 'At least one field is required' }
 )
 
-const PayslipLineSchema = z.object({
+export const PayslipLineSchema = z.object({
   label: z.string().min(1).max(200),
   amount: z.number().nonnegative(),
   type: z.enum(['benefit_in_kind', 'pre_am', 'am_bidrag', 'a_skat', 'post_tax']),
@@ -43,7 +43,24 @@ const PayslipLineSchema = z.object({
   isCalculated: z.boolean(),
 })
 
+// Written in this order: PostgreSQL's jsonb returns keys sorted by length
+export const PayPartSchema = z.object({
+  label: z.string().trim().min(1).max(200),
+  amount: z.number().positive(),
+  pensionable: z.boolean(),
+})
+
+/** The parts of the pay must be the gross. */
+export function validatePayParts(grossAmount: number, parts: PayPart[] | null | undefined, ctx: z.RefinementCtx) {
+  if (!parts || parts.length === 0) return
+  const sum = parts.reduce((s, p) => s + p.amount, 0)
+  if (Math.abs(sum - grossAmount) > 0.01) {
+    ctx.addIssue({ code: 'custom', message: `The parts of the pay add up to ${sum.toFixed(2)}, not the gross ${grossAmount.toFixed(2)}`, path: ['payParts'] })
+  }
+}
+
 const DeductionFieldsSchema = z.object({
+  payParts: z.array(PayPartSchema).max(50).nullable().optional(),
   payslipLines: z.array(PayslipLineSchema).optional(),
   deductionsSource: z.enum(['MANUAL', 'CALCULATED', 'PAYSLIP_IMPORT']).optional(),
 })
@@ -79,6 +96,7 @@ const CreateSalarySchema = z
   .extend(DeductionFieldsSchema.shape)
   .superRefine((data, ctx) => {
     validateDeductionNet(data.grossAmount, data.netAmount, data, ctx)
+    validatePayParts(data.grossAmount, data.payParts, ctx)
   })
 
 export const OverrideSchema = z
@@ -92,12 +110,14 @@ export const OverrideSchema = z
   .extend(DeductionFieldsSchema.shape)
   .superRefine((data, ctx) => {
     validateDeductionNet(data.grossAmount, data.netAmount, data, ctx)
+    validatePayParts(data.grossAmount, data.payParts, ctx)
   })
 
 const BruttoItemSchema = z.object({
   label: z.string().min(1).max(100),
   monthlyAmount: z.number().nonnegative(),
 })
+const BenefitItemSchema = BruttoItemSchema.extend({ pensionable: z.boolean() })
 
 export const CreateTaxCardSchema = z.object({
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -108,6 +128,8 @@ export const CreateTaxCardSchema = z.object({
   pensionEmployerPct: z.number().min(0).max(100).nullable().optional(),
   atpAmount: z.number().nonnegative().nullable().optional(),
   bruttoItems: z.array(BruttoItemSchema).optional(),
+  benefitItems: z.array(BenefitItemSchema).optional(),
+  netItems: z.array(BruttoItemSchema).optional(),
 })
 
 const UpdateTaxCardSchema = CreateTaxCardSchema.partial().refine(
@@ -160,7 +182,7 @@ export const NO_BUDGET_YEAR_ERROR = {
   code: 'NO_BUDGET_YEAR',
 }
 
-async function assertJobOwnership(jobId: string, requesterId: string, requesterRole: string) {
+export async function assertJobOwnership(jobId: string, requesterId: string, requesterRole: string) {
   const job = await prisma.job.findUnique({ where: { id: jobId }, include: { user: true } })
   if (!job) return null
   if (job.userId === requesterId) return job
@@ -186,7 +208,8 @@ export async function resolveDeductions(
   jobCountry: string,
   gross: number,
   atDate: Date,
-  requestPayslipLines?: PayslipLine[]
+  requestPayslipLines?: PayslipLine[],
+  payParts?: PayPart[] | null,
 ): Promise<{
   payslipLines: PayslipLine[] | null
   pensionEmployerMonthly: Decimal | null
@@ -210,7 +233,7 @@ export async function resolveDeductions(
     const taxCards = await prisma.taxCardSettings.findMany({ where: { jobId } })
     const taxCard = pickTaxCardAt(taxCards, atDate)
     if (taxCard) {
-      const calc = calcDanishDeductions(gross, taxCardToInput(taxCard))
+      const calc = calcDanishDeductions(gross, taxCardToInput(taxCard), payParts)
       return {
         payslipLines: calc.lines,
         pensionEmployerMonthly: calc.pensionEmployer > 0 ? new Decimal(calc.pensionEmployer) : null,
@@ -240,22 +263,22 @@ export async function resolveDeductions(
  * effectiveFrom ≤ the record date.  Records with no applicable card are
  * skipped.
  */
-export async function recalculateSalaryDeductions(jobId: string, jobCountry: string): Promise<void> {
+export async function recalculateSalaryDeductions(jobId: string, jobCountry: string, db: PrismaTx | typeof prisma = prisma): Promise<void> {
   if (jobCountry !== 'DK') return
 
-  const taxCards = await prisma.taxCardSettings.findMany({ where: { jobId } })
+  const taxCards = await db.taxCardSettings.findMany({ where: { jobId } })
   if (taxCards.length === 0) return
 
   // NOT alone would skip rows without a source: in SQL, NULL is neither equal nor unequal
   const notManual = { OR: [{ deductionsSource: null }, { deductionsSource: { not: 'MANUAL' } }] }
-  const salaryRecords = await prisma.salaryRecord.findMany({
+  const salaryRecords = await db.salaryRecord.findMany({
     where: { jobId, ...notManual },
   })
   for (const record of salaryRecords) {
     const card = pickTaxCardAt(taxCards, record.effectiveFrom)
     if (!card) continue
-    const calc = calcDanishDeductions(toNum(record.grossAmount), taxCardToInput(card))
-    await prisma.salaryRecord.update({
+    const calc = calcDanishDeductions(toNum(record.grossAmount), taxCardToInput(card), record.payParts as PayPart[] | null)
+    await db.salaryRecord.update({
       where: { id: record.id },
       data: {
         netAmount: new Decimal(calc.net),
@@ -267,15 +290,15 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
     })
   }
 
-  const overrides = await prisma.monthlyIncomeOverride.findMany({
+  const overrides = await db.monthlyIncomeOverride.findMany({
     where: { jobId, ...notManual },
   })
   for (const override of overrides) {
     // UTC month start: comparable with effectiveFrom stored as UTC midnight
     const card = pickTaxCardAt(taxCards, monthStartUTC(override.year, override.month))
     if (!card) continue
-    const calc = calcDanishDeductions(toNum(override.grossAmount), taxCardToInput(card))
-    await prisma.monthlyIncomeOverride.update({
+    const calc = calcDanishDeductions(toNum(override.grossAmount), taxCardToInput(card), override.payParts as PayPart[] | null)
+    await db.monthlyIncomeOverride.update({
       where: { id: override.id },
       data: {
         netAmount: new Decimal(calc.net),
@@ -288,11 +311,48 @@ export async function recalculateSalaryDeductions(jobId: string, jobCountry: str
   }
 
   // Unlike salaries, a bonus without a source was typed by hand, so it's left alone
-  const bonuses = await prisma.bonus.findMany({ where: { jobId, deductionsSource: 'CALCULATED' } })
+  const bonuses = await db.bonus.findMany({ where: { jobId, deductionsSource: 'CALCULATED' } })
   for (const bonus of bonuses) {
     const net = bonusNetFromTaxCard(jobCountry, taxCards, toNum(bonus.grossAmount), bonus.paymentDate, bonus.includePension)
-    if (net) await prisma.bonus.update({ where: { id: bonus.id }, data: { netAmount: net } })
+    if (net) await db.bonus.update({ where: { id: bonus.id }, data: { netAmount: net } })
   }
+}
+
+/**
+ * A salary keeps the net of the tax card in effect when it started. When a later
+ * card starts, the same pay continues from that date as a new salary record, so
+ * earlier months keep their net and the new card counts from its own date.
+ * Nothing happens when a salary already starts there, or its net was typed.
+ */
+export async function carrySalaryToTaxCard(
+  job: { id: string; country: string; startDate: Date; endDate: Date | null },
+  cardDate: Date,
+  db: PrismaTx | typeof prisma = prisma,
+): Promise<void> {
+  if (job.country !== 'DK') return
+  const { year, month } = yearMonthOfStoredDate(cardDate)
+  if (!isJobActiveInMonth(job, year, month)) return
+  const current = await db.salaryRecord.findFirst({ where: { jobId: job.id, effectiveFrom: { lte: cardDate } }, orderBy: { effectiveFrom: 'desc' } })
+  if (!current || current.effectiveFrom.getTime() === cardDate.getTime() || current.deductionsSource !== 'CALCULATED') return
+  const card = pickTaxCardAt(await db.taxCardSettings.findMany({ where: { jobId: job.id } }), cardDate)
+  if (!card || card.effectiveFrom.getTime() !== cardDate.getTime()) return
+
+  const calc = calcDanishDeductions(toNum(current.grossAmount), taxCardToInput(card), current.payParts as PayPart[] | null)
+  await db.salaryRecord.create({
+    data: {
+      jobId: job.id,
+      effectiveFrom: cardDate,
+      grossAmount: current.grossAmount,
+      netAmount: new Decimal(calc.net),
+      currencyCode: current.currencyCode,
+      rateUsed: current.rateUsed,
+      payParts: current.payParts ?? undefined,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      payslipLines: calc.lines as any,
+      pensionEmployerMonthly: calc.pensionEmployer > 0 ? new Decimal(calc.pensionEmployer) : null,
+      deductionsSource: 'CALCULATED',
+    },
+  })
 }
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -480,14 +540,14 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines } = result.data
+    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts } = result.data
     const currency = currencyCode && currencyCode !== BASE_CURRENCY ? currencyCode : null
     const rate = currency ? await getLatestRate(currency) : null
     if (currency && rate === null) {
       return reply.status(400).send({ error: `No exchange rate found for ${currency}` })
     }
 
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined)
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, payParts)
 
     const record = await prisma.salaryRecord.create({
       data: {
@@ -499,6 +559,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         rateUsed: rate !== null ? new Decimal(rate) : null,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : undefined,
+        payParts: payParts?.length ? payParts : undefined,
         pensionEmployerMonthly: deductions.pensionEmployerMonthly,
         deductionsSource: deductions.deductionsSource,
       },
@@ -523,14 +584,17 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const existing = await prisma.salaryRecord.findFirst({ where: { id: salaryId, jobId } })
     if (!existing) return reply.status(404).send({ error: 'Salary record not found' })
 
-    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines } = result.data
+    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts } = result.data
     const currency = currencyCode && currencyCode !== BASE_CURRENCY ? currencyCode : null
     const rate = currency ? await getLatestRate(currency) : null
     if (currency && rate === null) {
       return reply.status(400).send({ error: `No exchange rate found for ${currency}` })
     }
 
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined)
+    // Left out: kept while the gross stays the same, otherwise they no longer add up to it
+    const parts = payParts !== undefined ? payParts
+      : toNum(existing.grossAmount) === grossAmount ? existing.payParts as PayPart[] | null : null
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, parts)
 
     const record = await prisma.salaryRecord.update({
       where: { id: salaryId },
@@ -542,6 +606,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
         rateUsed: rate !== null ? new Decimal(rate) : null,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         payslipLines: deductions.payslipLines ? (deductions.payslipLines as any) : Prisma.DbNull,
+        payParts: parts?.length ? parts : Prisma.DbNull,
         pensionEmployerMonthly: deductions.pensionEmployerMonthly,
         deductionsSource: deductions.deductionsSource,
       },
@@ -602,13 +667,14 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const { year, month, grossAmount, netAmount, note, payslipLines } = result.data
+    const { year, month, grossAmount, netAmount, note, payslipLines, payParts } = result.data
 
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, monthStartUTC(year, month), payslipLines as PayslipLine[] | undefined)
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, monthStartUTC(year, month), payslipLines as PayslipLine[] | undefined, payParts)
 
     const resolvedNet = deductions.netAmount ?? new Decimal(netAmount)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const deductionData: any = {
+      payParts: payParts?.length ? payParts : Prisma.DbNull,
       payslipLines: deductions.payslipLines ?? Prisma.DbNull,
       pensionEmployerMonthly: deductions.pensionEmployerMonthly,
       deductionsSource: deductions.deductionsSource,
@@ -672,7 +738,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
 
     const {
       effectiveFrom, traekprocent, personfradragMonthly, municipality,
-      pensionEmployeePct, pensionEmployerPct, atpAmount, bruttoItems,
+      pensionEmployeePct, pensionEmployerPct, atpAmount, bruttoItems, benefitItems, netItems,
     } = result.data
 
     const settings = await prisma.taxCardSettings.create({
@@ -686,10 +752,13 @@ export async function jobRoutes(fastify: FastifyInstance) {
         pensionEmployerPct: pensionEmployerPct != null ? new Decimal(pensionEmployerPct) : null,
         atpAmount: atpAmount != null ? new Decimal(atpAmount) : null,
         bruttoItems: bruttoItems ?? undefined,
+        benefitItems: benefitItems ?? undefined,
+        netItems: netItems ?? undefined,
       },
     })
 
     await recalculateSalaryDeductions(jobId, job.country)
+    await carrySalaryToTaxCard(job, settings.effectiveFrom)
 
     return reply.status(201).send(settings)
   })
@@ -721,11 +790,14 @@ export async function jobRoutes(fastify: FastifyInstance) {
         ...(data.pensionEmployeePct !== undefined && { pensionEmployeePct: data.pensionEmployeePct != null ? new Decimal(data.pensionEmployeePct) : null }),
         ...(data.pensionEmployerPct !== undefined && { pensionEmployerPct: data.pensionEmployerPct != null ? new Decimal(data.pensionEmployerPct) : null }),
         ...(data.atpAmount !== undefined && { atpAmount: data.atpAmount != null ? new Decimal(data.atpAmount) : null }),
-        ...(data.bruttoItems !== undefined && { bruttoItems: data.bruttoItems ?? null }),
+        ...(data.bruttoItems !== undefined && { bruttoItems: data.bruttoItems }),
+        ...(data.benefitItems !== undefined && { benefitItems: data.benefitItems }),
+        ...(data.netItems !== undefined && { netItems: data.netItems }),
       },
     })
 
     await recalculateSalaryDeductions(jobId, job.country)
+    await carrySalaryToTaxCard(job, updated.effectiveFrom)
 
     return reply.send(updated)
   })

@@ -20,6 +20,7 @@ import { toNum } from '../lib/decimal'
 import { JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
 import { bonusNetFromTaxCard, isJobActiveInMonth, salaryForMonth, yearMonthOfStoredDate } from '../lib/jobIncome'
 import { assertBudgetYearAccess, findUsableCategory, getActiveMembership, validateAccountAccess, validateOwnership } from '../lib/ownership'
+import type { PayPart } from '../lib/taxCalcDK'
 import { findDefaultBudgetYear, NO_BUDGET_YEAR_ERROR, recalculateSalaryDeductions, resolveDeductions } from './jobs'
 
 const PREPARED_FOR_MS = 60 * 60 * 1000
@@ -148,6 +149,7 @@ async function restoreValues(tx: PrismaTx, kind: AgentChangeKind, id: string, va
   }
   const { customSplits, ...fields } = values
   if ('payslipLines' in fields) fields.payslipLines = json(fields.payslipLines)
+  if ('payParts' in fields) fields.payParts = json(fields.payParts)
   await writeRecord(tx, kind, id, fields)
   const splits = (customSplits ?? []) as { userId: string; pct: number }[]
   if (kind === 'EXPENSE') {
@@ -361,7 +363,7 @@ async function preparePayslip(input: Input<'PAYSLIP'>, userId: string): Promise<
   const existing = job.overrides.find((o) => o.year === year && o.month === month)
   const net = netFromLines(grossAmount, payslipLines)
   const after = snapshot(kind, {
-    ...existing, year, month, grossAmount, netAmount: net, payslipLines, pensionEmployerMonthly: null, deductionsSource: 'MANUAL',
+    ...existing, year, month, grossAmount, netAmount: net, payParts: null, payslipLines, pensionEmployerMonthly: null, deductionsSource: 'MANUAL',
     ...(note !== undefined && { note }),
   })
 
@@ -401,15 +403,17 @@ async function prepareSalary(input: Input<'SALARY'>, userId: string): Promise<Pr
     const mismatch = payslipMismatch(grossAmount, input.netAmount, payslipLines, input.reimbursements)
     if (mismatch) return fail(400, mismatch, 'PAYSLIP_MISMATCH')
   }
-  const resolved = await resolveDeductions(job.id, job.country, grossAmount, from, payslipLines)
+  const existing = job.salaryRecords.find((r) => r.effectiveFrom.getTime() === from.getTime())
+  // Saving keeps the parts of the pay while the gross stays the same
+  const payParts = existing && Number(existing.grossAmount) === grossAmount ? existing.payParts as PayPart[] | null : null
+  const resolved = await resolveDeductions(job.id, job.country, grossAmount, from, payslipLines, payParts)
   const net = resolved.netAmount?.toNumber() ?? input.netAmount
   if (net === undefined) return fail(400, 'Pass netAmount: this job has no Danish tax card in effect on that date to calculate it from')
   if (net <= 0) return fail(400, 'The net amount must be more than 0')
 
-  const existing = job.salaryRecords.find((r) => r.effectiveFrom.getTime() === from.getTime())
   const rate = await rateFor(currencyCode)
   const isBase = currencyCode === BASE_CURRENCY
-  const after = snapshot(kind, { ...resolved, effectiveFrom: from, grossAmount, netAmount: net, currencyCode: isBase ? null : currencyCode, rateUsed: isBase ? null : rate })
+  const after = snapshot(kind, { ...resolved, payParts, effectiveFrom: from, grossAmount, netAmount: net, currencyCode: isBase ? null : currencyCode, rateUsed: isBase ? null : rate })
 
   const sameMonth = job.salaryRecords.find((r) => {
     const starts = yearMonthOfStoredDate(r.effectiveFrom)

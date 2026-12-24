@@ -166,7 +166,7 @@ const ENTRY_FIELDS = [
   'label', 'amount', 'frequency', 'monthlyEquivalent', 'forwardMonthlyEquivalent', 'dueDay', 'paymentMethod', 'notes',
   'currencyCode', 'originalAmount', 'rateUsed', 'rateDate', 'ownership', 'ownedByUserId', 'categoryId', 'accountId',
 ]
-const PAY_FIELDS = ['grossAmount', 'netAmount', 'payslipLines', 'pensionEmployerMonthly', 'deductionsSource']
+const PAY_FIELDS = ['grossAmount', 'netAmount', 'payParts', 'payslipLines', 'pensionEmployerMonthly', 'deductionsSource']
 
 /** The columns an undo puts back. */
 export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {

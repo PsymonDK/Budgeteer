@@ -4,7 +4,8 @@ import { Modal } from '../../components/Modal'
 import { FormError } from '../../components/FormError'
 import { inputClass } from '../../lib/styles'
 import { DeductionPanel } from './DeductionPanel'
-import { fmtDate, isUpcoming } from './helpers'
+import { fmtDate, isUpcoming, payPartForms, grossOfParts } from './helpers'
+import { PayPartsEditor } from './PayPartsEditor'
 import type { Job } from './types'
 import type { SalaryEditor } from './useIncomeEditors'
 
@@ -81,7 +82,7 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
           <div>
             <label htmlFor="salary-history-modal-gross-month" className="block text-xs font-medium text-gray-400 mb-1">Gross / month</label>
             <input id="salary-history-modal-gross-month" type="number" value={salaryForm.grossAmount} onChange={(e) => setSalaryForm({ ...salaryForm, grossAmount: e.target.value })}
-              required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
+              readOnly={salaryForm.payParts.length > 0} required min="0.01" step="0.01" placeholder="0.00" className={inputClass} />
           </div>
           {salaryJob?.country !== 'DK' && (
             <div>
@@ -105,6 +106,18 @@ export function SalaryHistoryModal({ editor, jobs, currencies, baseCurrency, fmt
           <p className="text-xs text-gray-500">
             ≈ {(parseFloat(salaryForm.netAmount) * (currencies.find((c) => c.code === salaryForm.currencyCode)?.rate ?? 1)).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {baseCurrency} / month net
           </p>
+        )}
+
+        {salaryJob?.country === 'DK' && (
+          <div className="space-y-2">
+            <PayPartsEditor parts={salaryForm.payParts} gross={salaryForm.grossAmount} onChange={(payParts, grossAmount) => setSalaryForm({ ...salaryForm, payParts, grossAmount })} />
+            {!editingSalary && salaryForm.payParts.length === 0 && !!salaryJob.latestSalary?.payParts?.length && (
+              <button type="button" className="block text-xs text-amber-400 hover:text-amber-300 transition-colors"
+                onClick={() => { const payParts = payPartForms(salaryJob.latestSalary?.payParts); setSalaryForm({ ...salaryForm, payParts, grossAmount: grossOfParts(payParts) }) }}>
+                Start from the current salary&apos;s parts
+              </button>
+            )}
+          </div>
         )}
 
         {/* DK deduction breakdown panel */}

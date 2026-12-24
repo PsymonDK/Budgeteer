@@ -150,12 +150,12 @@ budgeteer/
 
 **salary_records** — salary history for a job
 - jobId, grossAmount, netAmount, effectiveFrom, currencyCode (nullable), rateUsed (nullable)
-- payslipLines (JSON, nullable), pensionEmployerMonthly (nullable), deductionsSource (nullable)
+- payParts (JSON, nullable — `[{ label, amount, pensionable }]`, adds up to grossAmount), payslipLines (JSON, nullable), pensionEmployerMonthly (nullable), deductionsSource (nullable)
 - Active salary for any month = most recent record where `effectiveFrom <= that month`
 
 **monthly_income_overrides** — one-off overrides for a specific month
 - jobId, year, month, grossAmount, netAmount, note
-- payslipLines (JSON, nullable), pensionEmployerMonthly (nullable), deductionsSource (nullable)
+- payParts (JSON, nullable — `[{ label, amount, pensionable }]`, adds up to grossAmount), payslipLines (JSON, nullable), pensionEmployerMonthly (nullable), deductionsSource (nullable)
 - Takes precedence over the default salary record for that month
 
 **bonuses** — additional payments on a job
@@ -165,6 +165,7 @@ budgeteer/
 **tax_card_settings** — Danish tax card configuration per job
 - jobId, effectiveFrom, traekprocent, personfradragMonthly, municipality (nullable)
 - pensionEmployeePct (nullable), pensionEmployerPct (nullable), atpAmount (nullable), bruttoItems (JSON, nullable)
+- benefitItems (JSON, nullable — taxed but not paid out, `[{ label, monthlyAmount, pensionable }]`), netItems (JSON, nullable — fixed deductions after tax)
 - Active settings for any month = most recent record where `effectiveFrom <= that month`
 
 **household_income_allocations** — user allocates % of a job's income to a budget year
@@ -381,7 +382,7 @@ Individual and custom-split expenses bypass the proportional calculation.
 
 - Shares come from `lib/incomeShare.ts`: unrounded, over current members only, equal split when nobody has allocated income. Shared amounts are split with the largest-remainder method so the cents add up
 - Monthly job income comes from one pure implementation, `lib/jobIncome.ts` (salary record or month override, FX via `rateUsed`, job start/end months, bonuses). Budget-year income is the current month's salary for the ACTIVE year (and simulations of the current year), and the average of the year's twelve months for RETIRED and FUTURE years and simulations of another year (`budgetMonthlyIncomeForJob`); it adds budget-included bonuses paid that year as amount ÷ 12; month views put ONE_OFF bonuses in their payment month and spread SPREAD_ANNUALLY ÷ 12 across the year.
-- Tax cards are picked by the salary record's `effectiveFrom` (or the override's month), not today's date
+- Tax cards are picked by the salary record's `effectiveFrom` (or the override's month), not today's date. Saving a tax card that starts later than a `CALCULATED` salary adds a salary record with the same pay from the card's date (`carrySalaryToTaxCard`), so earlier months keep their net
 - Over-allocation is evaluated per job per calendar year (summed across households)
 
 Informational only — system calculates and displays, never enforces.
@@ -415,10 +416,10 @@ Optional AI enhancement may call only a local/self-hosted HTTP model endpoint co
 
 ### Danish Tax Calculation
 `tax_card_settings` stores the active tax card per job. The API calculates deductions in this order:
-1. Pre-AM deductions: brutto items + pension employee % + ATP
-2. AM-bidrag: 8% of AM-indkomst (truncated to whole DKK)
+1. Pre-AM deductions: brutto items + pension employee % + ATP. Pension is a percentage of the gross without the pay parts that aren't pensionable, plus the benefits that are; brutto items don't lower it
+2. AM-bidrag: 8% of AM-indkomst (truncated to whole DKK). AM-indkomst is gross − pre-AM deductions + taxed benefits
 3. A-skat: the tax card's trækprocent of what's left after personfradrag (truncated to whole DKK). Top tax is not added: the trækprocent already includes it
-4. Net = gross − preAmTotal − amBidrag − aSkat
+4. Net = gross − preAmTotal − amBidrag − aSkat − deductions after tax. Taxed benefits are never paid out
 
 Net pay typed without an effective tax card is stored as `MANUAL` and never recalculated. Records with no `deductionsSource` (from before it existed) are calculated from the tax card effective in the month.
 
@@ -546,6 +547,7 @@ PUT    /jobs/:id/bonuses/:bonusId
 DELETE /jobs/:id/bonuses/:bonusId
 GET    /users/:id/income/trash                          # trashed salary records, overrides, bonuses, tax cards
 POST   /users/:id/income/trash/:kind/:itemId/restore    # kind = salary | override | bonus | taxcard
+POST   /jobs/:id/payslips                              # save a reviewed payslip as the month's pay and optionally as tax card and salary, in one transaction
 POST   /jobs/:id/payslips/parse
 
 PUT    /income/:id/allocations/:householdId

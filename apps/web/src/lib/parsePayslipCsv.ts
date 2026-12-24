@@ -1,3 +1,5 @@
+import type { PayPart } from './danishTaxPreview'
+
 // ── Payslip type definitions ──────────────────────────────────────────────────
 
 export type PayslipLineType = 'benefit_in_kind' | 'pre_am' | 'am_bidrag' | 'a_skat' | 'post_tax'
@@ -11,14 +13,22 @@ export interface PayslipLine {
   isCalculated: boolean
 }
 
+/** `pensionable`: whether pension is also calculated from this benefit */
+export type ExtractedLine = PayslipLine & { pensionable?: boolean }
+
 export interface PayslipExtraction {
   period: { year: number; month: number }
   employerName: string
   grossSalary: number
   netPay: number
   currency: string
-  lines: PayslipLine[]
+  /** What the gross consists of */
+  payParts?: PayPart[]
+  lines: ExtractedLine[]
   pensionEmployerMonthly?: number
+  /** Trækprocent and monthly deduction, when the payslip shows them */
+  taxRate?: number
+  taxDeduction?: number
   reimbursements?: { label: string; amount: number }[]
   confidence: 'high' | 'medium' | 'low'
   notes?: string[]
@@ -34,10 +44,11 @@ const SANKEY_GROUP_MAP: Record<PayslipLineType, SankeyGroup> = {
   post_tax: 'other_deductions',
 }
 
-function detectSankeyGroup(type: PayslipLineType, label: string): SankeyGroup {
+export function detectSankeyGroup(type: PayslipLineType, label: string): SankeyGroup {
   const l = label.toLowerCase()
   if (type === 'pre_am') {
-    if (l.includes('pension') && (l.includes('employee') || l.includes('medarbejder') || l.includes('eget'))) return 'pension_employee'
+    // The employer's share is never a deduction line
+    if (l.includes('pension')) return 'pension_employee'
     if (l.includes('atp')) return 'atp'
     if (l.includes('brutto') || l.includes('benefit') || l.includes('telefon') || l.includes('phone')) return 'brutto_benefits'
   }
@@ -64,12 +75,21 @@ function detectSankeyGroup(type: PayslipLineType, label: string): SankeyGroup {
  *   line,pre_am,Pension (employee),1945.82
  *   line,am_bidrag,"AM-bidrag (8%)",5234.00
  *
+ *   meta,tax_rate,,38
+ *   meta,tax_deduction,,4500
+ *   meta,reimbursements,,350.00
+ *
+ * Pay rows (row_type = "pay"), what the gross consists of:
+ *   pay,pension,Salary,64000.00
+ *   pay,no_pension,Supplement,2310.69
+ *
  * Lines starting with # are ignored.
  */
 export function parsePayslipCsv(csvText: string): PayslipExtraction {
   const rawLines = csvText.split(/\r?\n/)
   const meta: Record<string, string> = {}
-  const lines: PayslipLine[] = []
+  const lines: ExtractedLine[] = []
+  const payParts: PayPart[] = []
 
   for (const rawLine of rawLines) {
     const trimmed = rawLine.trim()
@@ -86,6 +106,14 @@ export function parsePayslipCsv(csvText: string): PayslipExtraction {
       const key = cols[1].trim().toLowerCase()
       const value = (cols[3] ?? cols[2] ?? '').trim()
       meta[key] = value
+    } else if (rowType === 'pay') {
+      const kind = cols[1].trim().toLowerCase()
+      if (kind !== 'pension' && kind !== 'no_pension') {
+        throw new Error(`Unknown pay type "${cols[1].trim()}" on row: ${rawLine}\nValid types: pension, no_pension`)
+      }
+      const amount = parseFloat((cols[3] ?? '').trim().replace(',', '.'))
+      if (isNaN(amount)) throw new Error(`Invalid amount on row: ${rawLine}`)
+      payParts.push({ label: cols[2]?.trim() ?? '', amount, pensionable: kind === 'pension' })
     } else if (rowType === 'line') {
       const typeRaw = cols[1].trim().toLowerCase() as PayslipLineType
       if (!VALID_LINE_TYPES.includes(typeRaw)) {
@@ -121,7 +149,11 @@ export function parsePayslipCsv(csvText: string): PayslipExtraction {
   if (isNaN(gross) || gross <= 0) throw new Error('Missing or invalid "gross" in meta section')
   if (isNaN(net) || net <= 0) throw new Error('Missing or invalid "net" in meta section')
 
-  const pensionEmployer = parseFloat((meta['pension_employer'] ?? '').replace(',', '.'))
+  const optional = (key: string) => {
+    const value = parseFloat((meta[key] ?? '').replace(',', '.'))
+    return isNaN(value) ? undefined : value
+  }
+  const reimbursed = optional('reimbursements')
 
   return {
     period: { year, month },
@@ -129,8 +161,12 @@ export function parsePayslipCsv(csvText: string): PayslipExtraction {
     grossSalary: gross,
     netPay: net,
     currency: meta['currency'] || 'DKK',
+    payParts: payParts.length > 0 ? payParts : undefined,
     lines,
-    pensionEmployerMonthly: isNaN(pensionEmployer) ? undefined : pensionEmployer,
+    pensionEmployerMonthly: optional('pension_employer'),
+    taxRate: optional('tax_rate'),
+    taxDeduction: optional('tax_deduction'),
+    reimbursements: reimbursed ? [{ label: 'Reimbursements', amount: reimbursed }] : undefined,
     confidence: 'high',
   }
 }

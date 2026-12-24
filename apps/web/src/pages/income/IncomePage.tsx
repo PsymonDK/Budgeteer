@@ -14,6 +14,7 @@ import { BonusModal } from './BonusModal'
 import { PayslipImportModal } from './PayslipImportModal'
 import { PayslipReviewModal } from './PayslipReviewModal'
 import { TaxCardFromPayslipModal } from './TaxCardFromPayslipModal'
+import { taxCardAt } from './helpers'
 import { useIncomeData } from './useIncomeData'
 import {
   useAllocationEditor, useBonusEditor, useJobEditor, useOverrideEditor, usePayslipImport, useSalaryEditor,
@@ -174,6 +175,8 @@ export function IncomePage() {
         <PayslipReviewModal
           extraction={payslipReviewData}
           jobName={jobs.find((j) => j.id === payslipReviewJobId)?.name ?? ''}
+          isDanish={jobs.find((j) => j.id === payslipReviewJobId)?.country === 'DK'}
+          taxCards={taxCards[payslipReviewJobId] ?? []}
           onClose={closeReview}
           onConfirm={handlePayslipConfirm}
           isPending={payslipConfirmMutation.isPending}
@@ -195,6 +198,7 @@ export function IncomePage() {
         <TaxCardFromPayslipModal
           extraction={taxCardPayslipData}
           jobName={jobs.find((j) => j.id === taxCardPayslipJobId)?.name ?? ''}
+          currentCard={taxCardAt(taxCards[taxCardPayslipJobId] ?? [], `${taxCardPayslipData.period.year}-${String(taxCardPayslipData.period.month).padStart(2, '0')}-01`)}
           onClose={closeTaxCardPayslip}
           onConfirm={(taxCard) => taxCardFromPayslipMutation.mutate({ jobId: taxCardPayslipJobId, taxCard })}
           isPending={taxCardFromPayslipMutation.isPending}

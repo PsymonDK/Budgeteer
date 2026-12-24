@@ -8,15 +8,16 @@ import axios from 'axios'
 import { toast } from 'sonner'
 import { api } from '../../api/client'
 import { qk } from '../../api/queryKeys'
+import { toLocalISODate } from '../../lib/dates'
 import { getApiError } from '../../lib/apiError'
 import { calcDanishBonus, calcDanishDeductions, type LiveBonusDeductions, type LiveDeductions } from '../../lib/danishTaxPreview'
 import type { PayslipExtraction } from '../../lib/parsePayslipCsv'
 import {
   buildTaxCardPayload, deductionSubmission, emptyBonus, emptyDeductionOverrides, emptyJob, emptyOverride,
-  emptySalary, emptyTaxCard, taxCardAt, taxCardPreviewSettings, toDateInput,
+  emptySalary, emptyTaxCard, payPartForms, payPartsOf, taxCardAt, taxCardFormOf, taxCardPreviewSettings, toDateInput,
 } from './helpers'
 import type {
-  Bonus, BonusForm, DeductionOverrides, Job, JobForm, OverrideForm, SalaryForm, SalaryRecord, TaxCardDraft,
+  Bonus, BonusForm, DeductionOverrides, Job, JobForm, OverrideForm, SalaryForm, SalaryRecord, ReviewedPayslipDraft,
   TaxCardForm, TaxCardSettings,
 } from './types'
 import { restoreUrl, useTrashedToast } from '../../hooks/useTrash'
@@ -110,6 +111,7 @@ export function useSalaryEditor(jobs: Job[], taxCards: Record<string, TaxCardSet
       return api.post(`/jobs/${salaryJobId}/salary`, {
         grossAmount: parseFloat(form.grossAmount), netAmount: net, effectiveFrom: form.effectiveFrom,
         ...(form.currencyCode && form.currencyCode !== baseCurrency ? { currencyCode: form.currencyCode } : {}),
+        payParts: payPartsOf(form.payParts),
         ...deductionPayload,
       })
     },
@@ -129,6 +131,7 @@ export function useSalaryEditor(jobs: Job[], taxCards: Record<string, TaxCardSet
       return api.put(`/jobs/${salaryJobId}/salary/${editingSalary!.id}`, {
         grossAmount: parseFloat(form.grossAmount), netAmount: net, effectiveFrom: form.effectiveFrom,
         ...(form.currencyCode && form.currencyCode !== baseCurrency ? { currencyCode: form.currencyCode } : {}),
+        payParts: payPartsOf(form.payParts),
         ...deductionPayload,
       })
     },
@@ -166,8 +169,8 @@ export function useSalaryEditor(jobs: Job[], taxCards: Record<string, TaxCardSet
   const salaryLiveCalc = useMemo((): LiveDeductions | null => {
     const gross = parseFloat(salaryForm.grossAmount)
     if (!salaryJob || salaryJob.country !== 'DK' || !activeTaxCard || !gross) return null
-    return calcDanishDeductions(gross, taxCardPreviewSettings(activeTaxCard))
-  }, [salaryForm.grossAmount, salaryJob, activeTaxCard])
+    return calcDanishDeductions(gross, taxCardPreviewSettings(activeTaxCard), payPartsOf(salaryForm.payParts))
+  }, [salaryForm.grossAmount, salaryForm.payParts, salaryJob, activeTaxCard])
 
   function openSalary(jobId: string) {
     setSalaryJobId(jobId); setSalaryForm(emptySalary(baseCurrency)); setSalaryError('')
@@ -178,7 +181,7 @@ export function useSalaryEditor(jobs: Job[], taxCards: Record<string, TaxCardSet
   }
 
   function startEditSalary(r: SalaryRecord) {
-    setEditingSalary(r); setSalaryForm({ grossAmount: r.grossAmount, netAmount: r.netAmount, effectiveFrom: r.effectiveFrom.slice(0, 10), currencyCode: r.currencyCode ?? baseCurrency }); setSalaryError('')
+    setEditingSalary(r); setSalaryForm({ grossAmount: r.grossAmount, netAmount: r.netAmount, effectiveFrom: r.effectiveFrom.slice(0, 10), currencyCode: r.currencyCode ?? baseCurrency, payParts: payPartForms(r.payParts) }); setSalaryError('')
   }
 
   function cancelEditSalary() {
@@ -220,6 +223,7 @@ export function useOverrideEditor(jobs: Job[], taxCards: Record<string, TaxCardS
         year: parseInt(form.year), month: parseInt(form.month),
         grossAmount: parseFloat(form.grossAmount), netAmount: net,
         note: form.note || null,
+        payParts: payPartsOf(form.payParts),
         ...deductionPayload,
       })
     },
@@ -255,8 +259,8 @@ export function useOverrideEditor(jobs: Job[], taxCards: Record<string, TaxCardS
   const overrideLiveCalc = useMemo((): LiveDeductions | null => {
     const gross = parseFloat(overrideForm.grossAmount)
     if (!overrideJob || overrideJob.country !== 'DK' || !overrideActiveTaxCard || !gross) return null
-    return calcDanishDeductions(gross, taxCardPreviewSettings(overrideActiveTaxCard))
-  }, [overrideForm.grossAmount, overrideJob, overrideActiveTaxCard])
+    return calcDanishDeductions(gross, taxCardPreviewSettings(overrideActiveTaxCard), payPartsOf(overrideForm.payParts))
+  }, [overrideForm.grossAmount, overrideForm.payParts, overrideJob, overrideActiveTaxCard])
 
   function openOverride(jobId: string) {
     setOverrideJobId(jobId); setOverrideForm(emptyOverride); setOverrideError('')
@@ -502,8 +506,8 @@ export function useTaxCardEditor() {
   })
 
   const taxCardFromPayslipMutation = useMutation({
-    mutationFn: ({ jobId, taxCard }: { jobId: string; taxCard: TaxCardDraft }) =>
-      api.post(`/jobs/${jobId}/taxcard`, taxCard),
+    mutationFn: ({ jobId, taxCard }: { jobId: string; taxCard: TaxCardForm }) =>
+      api.post(`/jobs/${jobId}/taxcard`, buildTaxCardPayload(taxCard)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.taxCardsAll() })
       queryClient.invalidateQueries({ queryKey: qk.salary(taxCardPayslipJobId) })
@@ -524,23 +528,16 @@ export function useTaxCardEditor() {
     setTaxCardJobId((prev) => prev === jobId ? null : jobId)
   }
 
-  function showNewTaxCardForm() {
-    setEditingTaxCardId(null); setShowTaxCardForm(true); setTaxCardForm(emptyTaxCard())
+  /** Starts from the job's latest card: a new year mostly changes the rate and the deduction. */
+  function showNewTaxCardForm(latest?: TaxCardSettings) {
+    setEditingTaxCardId(null); setShowTaxCardForm(true)
+    setTaxCardForm(latest ? { ...taxCardFormOf(latest), effectiveFrom: toLocalISODate() } : emptyTaxCard())
   }
 
   function editTaxCard(card: TaxCardSettings) {
     setEditingTaxCardId(card.id)
     setShowTaxCardForm(true)
-    setTaxCardForm({
-      effectiveFrom: new Date(card.effectiveFrom).toISOString().slice(0, 10),
-      traekprocent: card.traekprocent,
-      personfradragMonthly: card.personfradragMonthly,
-      municipality: card.municipality ?? '',
-      pensionEmployeePct: card.pensionEmployeePct ?? '',
-      pensionEmployerPct: card.pensionEmployerPct ?? '',
-      atpAmount: card.atpAmount ?? '',
-      bruttoItems: card.bruttoItems?.map((b) => ({ label: b.label, monthlyAmount: String(b.monthlyAmount) })) ?? [],
-    })
+    setTaxCardForm(taxCardFormOf(card))
   }
 
   function hideTaxCardForm() {
@@ -581,50 +578,32 @@ export function usePayslipImport() {
   const [payslipReviewJobId, setPayslipReviewJobId] = useState<string | null>(null)
 
   const payslipConfirmMutation = useMutation({
-    mutationFn: ({ jobId, extraction }: { jobId: string; extraction: PayslipExtraction }) =>
-      api.post(`/jobs/${jobId}/overrides`, {
-        year: extraction.period.year,
-        month: extraction.period.month,
-        grossAmount: extraction.grossSalary,
-        netAmount: extraction.netPay,
-        note: `Imported from payslip${extraction.employerName ? ` — ${extraction.employerName}` : ''}`,
-        payslipLines: extraction.lines,
-        ...(extraction.pensionEmployerMonthly ? { pensionEmployerMonthly: extraction.pensionEmployerMonthly } : {}),
-        deductionsSource: 'PAYSLIP_IMPORT',
-      }),
-    onError: (err) => {
-      if (axios.isAxiosError(err)) toast.error((err.response?.data as { error?: string })?.error ?? 'Failed to import payslip')
+    mutationFn: ({ jobId, draft }: { jobId: string; draft: ReviewedPayslipDraft }) => {
+      const { effectiveFrom: _month, ...taxCard } = draft.taxCard ? buildTaxCardPayload(draft.taxCard) : { effectiveFrom: '' }
+      return api.post(`/jobs/${jobId}/payslips`, {
+        payslip: {
+          year: draft.year, month: draft.month, grossAmount: draft.grossAmount, netAmount: draft.netAmount,
+          note: `Imported from payslip${draft.employerName ? ` — ${draft.employerName}` : ''}`,
+          payParts: draft.payParts, payslipLines: draft.lines,
+        },
+        pensionEmployerMonthly: draft.pensionEmployer || null,
+        ...(draft.taxCard && { taxCard }),
+        useAsSalary: draft.useAsSalary,
+      })
     },
+    onSuccess: (_data, { jobId, draft }) => {
+      for (const queryKey of [qk.allOverridesAll(), qk.incomeHistoryAll(), qk.taxCardsAll(), qk.allBonusesAll(), qk.salary(jobId), qk.jobsAll()]) {
+        queryClient.invalidateQueries({ queryKey })
+      }
+      closeReview()
+      const also = [draft.taxCard && 'tax card', draft.useAsSalary && 'salary'].filter(Boolean).join(' and ')
+      toast.success(also ? `Payslip imported, ${also} updated` : 'Payslip imported')
+    },
+    onError: (err) => toast.error(getApiError(err, 'Failed to import payslip')),
   })
 
-  async function handlePayslipConfirm(extraction: PayslipExtraction, taxCard?: TaxCardDraft) {
-    const jobId = payslipReviewJobId!
-    try {
-      await payslipConfirmMutation.mutateAsync({ jobId, extraction })
-      queryClient.invalidateQueries({ queryKey: qk.allOverridesAll() })
-      queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
-
-      if (taxCard) {
-        try {
-          await api.post(`/jobs/${jobId}/taxcard`, taxCard)
-          queryClient.invalidateQueries({ queryKey: qk.taxCardsAll() })
-          queryClient.invalidateQueries({ queryKey: qk.allBonusesAll() })
-          queryClient.invalidateQueries({ queryKey: qk.salary(jobId) })
-          queryClient.invalidateQueries({ queryKey: qk.incomeHistoryAll() })
-          queryClient.invalidateQueries({ queryKey: qk.jobsAll() })
-          toast.success('Payslip imported and tax card updated')
-        } catch {
-          toast.warning('Payslip saved, but tax card update failed')
-        }
-      } else {
-        toast.success('Payslip imported')
-      }
-
-      setPayslipReviewData(null)
-      setPayslipReviewJobId(null)
-    } catch {
-      // error toast handled by mutation's onError
-    }
+  function handlePayslipConfirm(draft: ReviewedPayslipDraft) {
+    payslipConfirmMutation.mutate({ jobId: payslipReviewJobId!, draft })
   }
 
   /** The import dialog produced an extraction: move on to the review dialog. */
