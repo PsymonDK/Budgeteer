@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Read a receipt again (#341)** — **Read again** on a draft reads it with the current version and replaces its details and lines, so receipts added before this improvement can benefit from it. Confirmed receipts are not changed.
 - **E-receipts as PDF (#341)** — a PDF that already contains its text is read directly instead of as a picture, which is quicker and makes no reading mistakes.
 - **Money back on receipts (#341)** — bottle returns, refunds and discounts on the whole receipt are kept as negative lines, so the lines add up to the total. Bottle deposits have their own subcategory, **Bottle deposit**.
+- **Agents can handle tax cards and the whole payslip (#338)** — an agent can add, change or remove your tax card, for example when you paste the one for the new year, and shows how the net of each salary, payslip and bonus calculated from it changes before you say yes. It can also use a payslip as the tax card and the salary from that month on, like the payslip import in the app: all of it is saved together or not at all, and one undo puts everything back.
 
 ### Changed
 - **Products are matched by what they are (#341)** — a Danish product name says what it is in its last part, so jam made of strawberries is no longer a vegetable, apple juice is a drink and cod fillet is fish. Budgeteer knows about 1,600 product words and brands. A learned product only counts for another when the names really match, not when they share a word or most letters.
@@ -24,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Photos of receipts (#341)** — the photo is straightened, cropped to the paper and evenly lit before it is read. Several pages or uploads at once no longer run into the time limit.
 - **Lines that were wrong or missing (#341)** — discounts under a quantity line, prices followed by a VAT letter (Lidl), item numbers in names, and quantities above or below the product. Points, savings and VAT lines after the total are no longer purchases, and "Bonus i alt" or "Rabat i alt" is no longer the total.
 - **What a receipt teaches (#341)** — a renamed product is recognized next time, a category corrected after confirming is remembered, and ignoring a line no longer hides other products that share a word with it.
+- **Agents dropped pay parts and the employer's pension (#338)** — when an agent replaced a payslip or entered a raise for pay that is split into parts, the parts and the employer's pension disappeared without a warning, and the net from the tax card could then be wrong. Both are now read, shown and kept. When the gross changes, the agent has to ask for the new parts.
+- **A net from the tax card is checked again when saving (#338)** — if the tax card changed after an agent showed you a salary or bonus, that change is no longer saved with another net than you saw.
 
 ## [0.65.0] - 2026-12-24 — Net pay as on the payslip
 

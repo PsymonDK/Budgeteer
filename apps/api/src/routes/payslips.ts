@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { Decimal } from '@prisma/client/runtime/client'
 import { Prisma } from '@prisma/client'
-import { prisma } from '../lib/prisma'
+import { prisma, type PrismaTx } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { monthStartUTC, pickTaxCardAt } from '../lib/jobIncome'
 import { parsePayslipWithAI } from '../lib/payslipParser'
@@ -17,7 +17,7 @@ const ParseBodySchema = z.object({
   { message: 'Either fileBase64+mimeType or rawText is required' },
 )
 
-const SavePayslipSchema = z.object({
+export const SavePayslipSchema = z.object({
   /** The month's pay. The net leaves out reimbursements such as mileage */
   payslip: OverrideSchema.refine((p) => (p.payslipLines?.length ?? 0) > 0, { message: 'The deduction lines are required', path: ['payslipLines'] }),
   pensionEmployerMonthly: z.number().nonnegative().nullable().optional(),
@@ -26,6 +26,66 @@ const SavePayslipSchema = z.object({
   /** Also use the pay as the salary from this month on */
   useAsSalary: z.boolean().default(false),
 })
+
+type PayslipJob = Parameters<typeof carrySalaryToTaxCard>[0]
+
+/** Saves the month's pay and, when asked to, the tax card and the salary from that month on. */
+export async function savePayslip(tx: PrismaTx, job: PayslipJob, data: z.infer<typeof SavePayslipSchema>) {
+  const jobId = job.id
+  const { payslip, taxCard, useAsSalary } = data
+  const { year, month, note } = payslip
+  const lines = payslip.payslipLines!
+  const cashDeductions = lines.filter((l) => l.type !== 'benefit_in_kind').reduce((s, l) => s + l.amount, 0)
+  const pay = {
+    grossAmount: new Decimal(payslip.grossAmount),
+    netAmount: new Decimal(Math.round((payslip.grossAmount - cashDeductions) * 100) / 100),
+    payParts: payslip.payParts?.length ? payslip.payParts : Prisma.DbNull,
+    payslipLines: lines,
+    pensionEmployerMonthly: data.pensionEmployerMonthly ? new Decimal(data.pensionEmployerMonthly) : null,
+    // The payslip's own figures: a tax card never recalculates them
+    deductionsSource: 'MANUAL',
+  }
+  const from = monthStartUTC(year, month)
+
+  if (taxCard) {
+    const cards = await tx.taxCardSettings.findMany({ where: { jobId: job.id } })
+    const existing = cards.find((c) => c.effectiveFrom.getTime() === from.getTime())
+    const values = {
+      ...taxCard,
+      // Not on a payslip
+      municipality: taxCard.municipality ?? pickTaxCardAt(cards, from)?.municipality ?? null,
+    }
+    if (existing) await tx.taxCardSettings.update({ where: { id: existing.id }, data: values })
+    else await tx.taxCardSettings.create({ data: { ...values, jobId, effectiveFrom: from } })
+  }
+
+  const saved = await tx.monthlyIncomeOverride.upsert({
+    where: { jobId_year_month: { jobId, year, month } },
+    create: { jobId, year, month, note, ...pay },
+    update: { note, ...pay, deletedAt: null, deletedByUserId: null },
+  })
+
+  if (useAsSalary) {
+    // With the tax card the net is calculated, so it follows later cards. Without, the payslip's net is kept.
+    const salary = { ...pay, currencyCode: null, rateUsed: null, deductionsSource: taxCard ? 'CALCULATED' : 'MANUAL' }
+    // The latest salary that starts in a month counts for the whole month
+    const sameMonth = await tx.salaryRecord.findFirst({
+      where: { jobId, effectiveFrom: { gte: from, lt: monthStartUTC(year, month + 1) } }, orderBy: { effectiveFrom: 'desc' },
+    })
+    if (sameMonth) await tx.salaryRecord.update({ where: { id: sameMonth.id }, data: salary })
+    else await tx.salaryRecord.create({ data: { ...salary, jobId, effectiveFrom: from } })
+  }
+
+  if (taxCard) {
+    await recalculateSalaryDeductions(jobId, job.country, tx)
+    await carrySalaryToTaxCard(job, from, tx)
+    if (useAsSalary) {
+      const later = await tx.taxCardSettings.findMany({ where: { jobId, effectiveFrom: { gt: from } }, orderBy: { effectiveFrom: 'asc' } })
+      for (const card of later) await carrySalaryToTaxCard(job, card.effectiveFrom, tx)
+    }
+  }
+  return saved
+}
 
 export async function payslipRoutes(fastify: FastifyInstance) {
   /**
@@ -43,65 +103,10 @@ export async function payslipRoutes(fastify: FastifyInstance) {
     if (!body.success) {
       return reply.status(400).send({ error: body.error.issues[0].message, code: 'VALIDATION_ERROR' })
     }
-    const { payslip, taxCard, useAsSalary } = body.data
-    const { year, month, note } = payslip
-    if (taxCard && job.country !== 'DK') {
+    if (body.data.taxCard && job.country !== 'DK') {
       return reply.status(400).send({ error: 'Only a Danish job has a tax card', code: 'VALIDATION_ERROR' })
     }
-
-    const lines = payslip.payslipLines!
-    const cashDeductions = lines.filter((l) => l.type !== 'benefit_in_kind').reduce((s, l) => s + l.amount, 0)
-    const pay = {
-      grossAmount: new Decimal(payslip.grossAmount),
-      netAmount: new Decimal(Math.round((payslip.grossAmount - cashDeductions) * 100) / 100),
-      payParts: payslip.payParts?.length ? payslip.payParts : Prisma.DbNull,
-      payslipLines: lines,
-      pensionEmployerMonthly: body.data.pensionEmployerMonthly ? new Decimal(body.data.pensionEmployerMonthly) : null,
-      // The payslip's own figures: a tax card never recalculates them
-      deductionsSource: 'MANUAL',
-    }
-    const from = monthStartUTC(year, month)
-
-    const override = await prisma.$transaction(async (tx) => {
-      if (taxCard) {
-        const cards = await tx.taxCardSettings.findMany({ where: { jobId } })
-        const existing = cards.find((c) => c.effectiveFrom.getTime() === from.getTime())
-        const data = {
-          ...taxCard,
-          // Not on a payslip
-          municipality: taxCard.municipality ?? pickTaxCardAt(cards, from)?.municipality ?? null,
-        }
-        if (existing) await tx.taxCardSettings.update({ where: { id: existing.id }, data })
-        else await tx.taxCardSettings.create({ data: { ...data, jobId, effectiveFrom: from } })
-      }
-
-      const saved = await tx.monthlyIncomeOverride.upsert({
-        where: { jobId_year_month: { jobId, year, month } },
-        create: { jobId, year, month, note, ...pay },
-        update: { note, ...pay, deletedAt: null, deletedByUserId: null },
-      })
-
-      if (useAsSalary) {
-        // With the tax card the net is calculated, so it follows later cards. Without, the payslip's net is kept.
-        const salary = { ...pay, currencyCode: null, rateUsed: null, deductionsSource: taxCard ? 'CALCULATED' : 'MANUAL' }
-        // The latest salary that starts in a month counts for the whole month
-        const sameMonth = await tx.salaryRecord.findFirst({
-          where: { jobId, effectiveFrom: { gte: from, lt: monthStartUTC(year, month + 1) } }, orderBy: { effectiveFrom: 'desc' },
-        })
-        if (sameMonth) await tx.salaryRecord.update({ where: { id: sameMonth.id }, data: salary })
-        else await tx.salaryRecord.create({ data: { ...salary, jobId, effectiveFrom: from } })
-      }
-
-      if (taxCard) {
-        await recalculateSalaryDeductions(jobId, job.country, tx)
-        await carrySalaryToTaxCard(job, from, tx)
-        if (useAsSalary) {
-          const later = await tx.taxCardSettings.findMany({ where: { jobId, effectiveFrom: { gt: from } }, orderBy: { effectiveFrom: 'asc' } })
-          for (const card of later) await carrySalaryToTaxCard(job, card.effectiveFrom, tx)
-        }
-      }
-      return saved
-    })
+    const override = await prisma.$transaction((tx) => savePayslip(tx, job, body.data))
 
     return reply.status(201).send(override)
   })

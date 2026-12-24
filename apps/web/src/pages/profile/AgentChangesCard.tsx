@@ -11,7 +11,7 @@ import { primaryBtn } from '../../lib/styles'
 import { cardClass } from './cardClass'
 
 const ACTION_LABELS: Record<AgentChange['action'], string> = { ADD: 'Added', UPDATE: 'Changed', DELETE: 'Removed' }
-// The title of a payslip, salary or share already says what it is
+// The title of a payslip, salary, tax card or share already says what it is
 const KIND_LABELS: Partial<Record<AgentChange['kind'], string>> = { EXPENSE: ' expense', SAVINGS: ' savings', BONUS: ' bonus', JOB: ' job', PAYMENT: ' payment', PRICE: ' price' }
 const UNDO_EFFECT: Record<AgentChange['action'], string> = {
   ADD: 'It moves to the trash, from where you can restore it.',
@@ -23,6 +23,8 @@ const undoEffect = ({ kind, action }: AgentChange) => {
   if (action === 'ADD' && kind === 'JOB') return 'The job is deleted. Undo its pay and its share to a household first.'
   if (action === 'ADD' && kind === 'INCOME_SHARE') return 'The job no longer counts in the household.'
   if (kind === 'PRICE') return 'The expense gets its earlier price back, and the added lines go to the trash.'
+  if (kind === 'TAX_CARD') return 'The tax card and all pay calculated from it get the values they had before.'
+  if (kind === 'PAY_SETUP') return 'The payslip, tax card and salary get the values they had before. What was added moves to the trash.'
   if (kind === 'PAYMENT') return 'It gets the status it had before.'
   return UNDO_EFFECT[action]
 }

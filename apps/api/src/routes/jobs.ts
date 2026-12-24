@@ -62,6 +62,8 @@ export function validatePayParts(grossAmount: number, parts: PayPart[] | null | 
 const DeductionFieldsSchema = z.object({
   payParts: z.array(PayPartSchema).max(50).nullable().optional(),
   payslipLines: z.array(PayslipLineSchema).optional(),
+  /** From a payslip, together with its lines. Otherwise it is calculated from the tax card */
+  pensionEmployerMonthly: z.number().nonnegative().nullable().optional(),
   deductionsSource: z.enum(['MANUAL', 'CALCULATED', 'PAYSLIP_IMPORT']).optional(),
 })
 
@@ -132,7 +134,7 @@ export const CreateTaxCardSchema = z.object({
   netItems: z.array(BruttoItemSchema).optional(),
 })
 
-const UpdateTaxCardSchema = CreateTaxCardSchema.partial().refine(
+export const UpdateTaxCardSchema = CreateTaxCardSchema.partial().refine(
   (d) => Object.keys(d).length > 0,
   { message: 'At least one field is required' }
 )
@@ -210,6 +212,7 @@ export async function resolveDeductions(
   atDate: Date,
   requestPayslipLines?: PayslipLine[],
   payParts?: PayPart[] | null,
+  pensionEmployer?: number | null,
 ): Promise<{
   payslipLines: PayslipLine[] | null
   pensionEmployerMonthly: Decimal | null
@@ -223,7 +226,7 @@ export async function resolveDeductions(
       .reduce((s, l) => s + l.amount, 0)
     return {
       payslipLines: requestPayslipLines,
-      pensionEmployerMonthly: null,
+      pensionEmployerMonthly: pensionEmployer ? new Decimal(pensionEmployer) : null,
       deductionsSource: 'MANUAL',
       netAmount: new Decimal(Math.round((gross - cashDeductions) * 100) / 100),
     }
@@ -353,6 +356,31 @@ export async function carrySalaryToTaxCard(
       deductionsSource: 'CALCULATED',
     },
   })
+}
+
+type TaxCardJob = Parameters<typeof carrySalaryToTaxCard>[0]
+
+/** Adds a tax card and recalculates what follows it. */
+export async function createTaxCard(tx: PrismaTx, job: TaxCardJob, data: z.infer<typeof CreateTaxCardSchema>) {
+  const { effectiveFrom, ...fields } = data
+  const card = await tx.taxCardSettings.create({ data: { ...fields, jobId: job.id, effectiveFrom: new Date(effectiveFrom) } })
+  await recalculateSalaryDeductions(job.id, job.country, tx)
+  await carrySalaryToTaxCard(job, card.effectiveFrom, tx)
+  return card
+}
+
+/** Changes the given fields of a tax card and recalculates what follows it. */
+export async function updateTaxCard(tx: PrismaTx, job: TaxCardJob, id: string, { effectiveFrom, ...fields }: z.infer<typeof UpdateTaxCardSchema>) {
+  const card = await tx.taxCardSettings.update({ where: { id }, data: { ...fields, ...(effectiveFrom !== undefined && { effectiveFrom: new Date(effectiveFrom) }) } })
+  await recalculateSalaryDeductions(job.id, job.country, tx)
+  await carrySalaryToTaxCard(job, card.effectiveFrom, tx)
+  return card
+}
+
+/** Moves a tax card to the trash. Deductions calculated from it fall back to the remaining cards. */
+export async function trashTaxCard(tx: PrismaTx, job: TaxCardJob, id: string, userId: string) {
+  await tx.taxCardSettings.update({ where: { id }, data: { deletedAt: new Date(), deletedByUserId: userId } })
+  await recalculateSalaryDeductions(job.id, job.country, tx)
 }
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -540,14 +568,14 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts } = result.data
+    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts, pensionEmployerMonthly } = result.data
     const currency = currencyCode && currencyCode !== BASE_CURRENCY ? currencyCode : null
     const rate = currency ? await getLatestRate(currency) : null
     if (currency && rate === null) {
       return reply.status(400).send({ error: `No exchange rate found for ${currency}` })
     }
 
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, payParts)
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, payParts, pensionEmployerMonthly)
 
     const record = await prisma.salaryRecord.create({
       data: {
@@ -584,7 +612,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const existing = await prisma.salaryRecord.findFirst({ where: { id: salaryId, jobId } })
     if (!existing) return reply.status(404).send({ error: 'Salary record not found' })
 
-    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts } = result.data
+    const { grossAmount, netAmount, effectiveFrom, currencyCode, payslipLines, payParts, pensionEmployerMonthly } = result.data
     const currency = currencyCode && currencyCode !== BASE_CURRENCY ? currencyCode : null
     const rate = currency ? await getLatestRate(currency) : null
     if (currency && rate === null) {
@@ -594,7 +622,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     // Left out: kept while the gross stays the same, otherwise they no longer add up to it
     const parts = payParts !== undefined ? payParts
       : toNum(existing.grossAmount) === grossAmount ? existing.payParts as PayPart[] | null : null
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, parts)
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, new Date(effectiveFrom), payslipLines as PayslipLine[] | undefined, parts, pensionEmployerMonthly)
 
     const record = await prisma.salaryRecord.update({
       where: { id: salaryId },
@@ -667,9 +695,9 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const { year, month, grossAmount, netAmount, note, payslipLines, payParts } = result.data
+    const { year, month, grossAmount, netAmount, note, payslipLines, payParts, pensionEmployerMonthly } = result.data
 
-    const deductions = await resolveDeductions(jobId, job.country, grossAmount, monthStartUTC(year, month), payslipLines as PayslipLine[] | undefined, payParts)
+    const deductions = await resolveDeductions(jobId, job.country, grossAmount, monthStartUTC(year, month), payslipLines as PayslipLine[] | undefined, payParts, pensionEmployerMonthly)
 
     const resolvedNet = deductions.netAmount ?? new Decimal(netAmount)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -736,30 +764,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const {
-      effectiveFrom, traekprocent, personfradragMonthly, municipality,
-      pensionEmployeePct, pensionEmployerPct, atpAmount, bruttoItems, benefitItems, netItems,
-    } = result.data
-
-    const settings = await prisma.taxCardSettings.create({
-      data: {
-        jobId,
-        effectiveFrom: new Date(effectiveFrom),
-        traekprocent: new Decimal(traekprocent),
-        personfradragMonthly: new Decimal(personfradragMonthly),
-        municipality: municipality ?? null,
-        pensionEmployeePct: pensionEmployeePct != null ? new Decimal(pensionEmployeePct) : null,
-        pensionEmployerPct: pensionEmployerPct != null ? new Decimal(pensionEmployerPct) : null,
-        atpAmount: atpAmount != null ? new Decimal(atpAmount) : null,
-        bruttoItems: bruttoItems ?? undefined,
-        benefitItems: benefitItems ?? undefined,
-        netItems: netItems ?? undefined,
-      },
-    })
-
-    await recalculateSalaryDeductions(jobId, job.country)
-    await carrySalaryToTaxCard(job, settings.effectiveFrom)
-
+    const settings = await prisma.$transaction((tx) => createTaxCard(tx, job, result.data))
     return reply.status(201).send(settings)
   })
 
@@ -779,26 +784,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'Invalid request body', details: z.flattenError(result.error) })
     }
 
-    const data = result.data
-    const updated = await prisma.taxCardSettings.update({
-      where: { id: settingsId },
-      data: {
-        ...(data.effectiveFrom !== undefined && { effectiveFrom: new Date(data.effectiveFrom) }),
-        ...(data.traekprocent !== undefined && { traekprocent: new Decimal(data.traekprocent) }),
-        ...(data.personfradragMonthly !== undefined && { personfradragMonthly: new Decimal(data.personfradragMonthly) }),
-        ...(data.municipality !== undefined && { municipality: data.municipality }),
-        ...(data.pensionEmployeePct !== undefined && { pensionEmployeePct: data.pensionEmployeePct != null ? new Decimal(data.pensionEmployeePct) : null }),
-        ...(data.pensionEmployerPct !== undefined && { pensionEmployerPct: data.pensionEmployerPct != null ? new Decimal(data.pensionEmployerPct) : null }),
-        ...(data.atpAmount !== undefined && { atpAmount: data.atpAmount != null ? new Decimal(data.atpAmount) : null }),
-        ...(data.bruttoItems !== undefined && { bruttoItems: data.bruttoItems }),
-        ...(data.benefitItems !== undefined && { benefitItems: data.benefitItems }),
-        ...(data.netItems !== undefined && { netItems: data.netItems }),
-      },
-    })
-
-    await recalculateSalaryDeductions(jobId, job.country)
-    await carrySalaryToTaxCard(job, updated.effectiveFrom)
-
+    const updated = await prisma.$transaction((tx) => updateTaxCard(tx, job, settingsId, result.data))
     return reply.send(updated)
   })
 
@@ -813,9 +799,7 @@ export async function jobRoutes(fastify: FastifyInstance) {
     const existing = await prisma.taxCardSettings.findFirst({ where: { id: settingsId, jobId } })
     if (!existing) return reply.status(404).send({ error: 'Tax card settings not found' })
 
-    await prisma.taxCardSettings.update({ where: { id: settingsId }, data: { deletedAt: new Date(), deletedByUserId: userId } })
-    // Deductions calculated from this card fall back to the remaining cards
-    await recalculateSalaryDeductions(jobId, job.country)
+    await prisma.$transaction((tx) => trashTaxCard(tx, job, settingsId, userId))
     return reply.status(204).send()
   })
 
