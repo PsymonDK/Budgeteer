@@ -49,8 +49,11 @@ interface Line {
   label: string
 }
 
+const MAX_LINE_LENGTH = 300
+
+/** The lines with text on them. Column spacing is folded and no line is longer than paper allows. */
 export function splitReceiptLines(text: string): string[] {
-  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  return text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_LENGTH).trim()).filter(Boolean)
 }
 
 /** Removes specks OCR reads at the paper's edge ("| ", "— ", "\" ") from the start of a line. */
@@ -58,14 +61,18 @@ function trimEdge(line: string): string {
   return line.replace(/^[^\p{L}\p{N}+(\-–—−]+/u, '').replace(/^[-–—−]+(?!\s?\d+[,.])\s*/, '').trim()
 }
 
+const STRAY_MARKS = new Set(' |~_"“”*.:;,=-')
+
 /** A product label without item numbers, "2 x 24,95" in front, or stray marks behind. */
 function cleanLabel(text: string): string {
-  const cleaned = trimEdge(text)
-    .replace(/^\d{6,14}\s+(?=.*\p{L})/u, '')
-    .replace(/^\d{1,3}\s*(?:x|stk\.?\s*[aàáå]?|\*)\s*\d+[,.]\d{2}\s+(?=.*\p{L})/iu, '')
-    .replace(/[\s|~_"“”*.:;,=-]+$/u, (tail) => (tail.startsWith('.') ? '.' : ''))
-    .trim()
-  return cleaned.slice(0, 200)
+  const named = trimEdge(text.replace(/\s+/g, ' '))
+    .replace(/^\d{6,14} (?=.*\p{L})/u, '')
+    .replace(/^\d{1,3} ?(?:x|stk\.? ?[aàáå]?|\*) ?\d{1,6}[,.]\d{2} (?=.*\p{L})/iu, '')
+  let end = named.length
+  while (end > 0 && STRAY_MARKS.has(named[end - 1])) end--
+  // One full stop stays: "STK." is an abbreviation
+  if (named[end] === '.') end++
+  return named.slice(0, Math.min(end, 200)).trim()
 }
 
 /** The product name in a stored line's original text ("ØKO ÆG 32,00 / RABAT -5,00"). */
@@ -87,7 +94,7 @@ function isMetadata(text: string): boolean {
     || /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(text)
     || /\b\d{1,2}[.:]\d{2}\s*-\s*\d{1,2}[.:]\d{2}\b/.test(text)
     || /\b\d{1,2}:\d{2}\b/.test(text)
-    || /\S+@\S+\.\p{L}{2,}|\.dk\b|\.com\b/iu.test(text)
+    || /[^\s@]@[^\s@.]+\.\p{L}{2,}|\.dk\b|\.com\b/iu.test(text)
 }
 
 /** A summary word OCR misread by a letter ("T0TAL", "BETALINGSKQRT") counts as one. */

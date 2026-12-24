@@ -33,6 +33,7 @@ export function extractAmountMatches(line: string, options: { allowSpaceGrouping
 /** Rejoins what OCR splits: "31 .95" and "10, 00" are amounts, "1, 5%" a percentage. */
 export function normalizeAmountSpacing(line: string): string {
   return line
+    .replace(/\s+/g, ' ')
     .replace(/[−–—](?=\s?\d)/g, '-')
     .replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,6})\s+([,.])\s*(\d{2})(?=\D|$)/g, '$1$2$3')
     .replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,6})([,.])\s+(\d{2})(?=\D|$)/g, '$1$2$3')
@@ -41,7 +42,7 @@ export function normalizeAmountSpacing(line: string): string {
 }
 
 // After the price: a currency, a VAT letter ("12,95 B") or specks read as punctuation
-const AFTER_PRICE = /^\s*(?:DKK|EUR|USD|GBP|SEK|NOK|kr\.?)?\s*(?:[A-Z]{1,2}\d?)?\s*[)\]|.,;:*#'"”“’~_-]*\s*[a-z]?\s*$/
+const AFTER_PRICE = /^ ?(?:DKK|EUR|USD|GBP|SEK|NOK|kr\.?)? ?(?:[A-Z]{1,2}\d?)? ?[)\]|.,;:*#'"”“’~_-]* ?[a-z]? ?$/
 
 /** The price at the end of an item line, and the text before it; null when there is none. */
 export function splitTrailingAmount(line: string): { text: string; amount: number; uncertain: boolean } | null {

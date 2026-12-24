@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('./prisma', () => ({ prisma: {}, notDeleted: { deletedAt: null }, includingTrashed: { deletedAt: undefined } }))
 
 import { normalizeReceiptLabel, parseReceiptText } from './receiptParser'
-import { readReceiptItems, receiptLineLabel } from './receiptLines'
+import { readReceiptItems, receiptLineLabel, splitReceiptLines } from './receiptLines'
 import { RECEIPT_KINDS, classifyReceiptLabel } from './receiptVocabulary'
 import { EXAMPLE_LABELS, EXAMPLE_RECEIPTS } from './receiptExamples.fixture'
 
@@ -51,6 +51,19 @@ describe('product names', () => {
 })
 
 describe('receipt lines', () => {
+  it.each([
+    ['a wide gap after a price', `KAFFE 10,00${' '.repeat(5000)}foo bar`],
+    ['a wide gap after a quantity', `2 x 10,00${' '.repeat(5000)}1`],
+    ['tabs', `a${'\t'.repeat(5000)}b`],
+    ['a long row of marks', '!@'.repeat(5000)],
+    ['a long number', '1'.repeat(5000)],
+  ])('reads %s without stalling', (_name, line) => {
+    const started = performance.now()
+    readReceiptItems(splitReceiptLines(`${line}\nTOTAL 10,00`))
+    receiptLineLabel(line)
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
   it('gives a discount to the product it is under, or the one it names', () => {
     expect(read('KAFFE 50,00', 'RABAT -10,00', 'MÆLK 12,00')).toEqual([['KAFFE', 40, undefined], ['MÆLK', 12, undefined]])
     expect(read('KAFFE 50,00', 'MÆLK 12,00', 'RABAT KAFFE -10,00')).toEqual([['KAFFE', 40, undefined], ['MÆLK', 12, undefined]])
