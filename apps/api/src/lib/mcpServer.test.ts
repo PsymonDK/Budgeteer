@@ -124,7 +124,13 @@ describe('get_month_overview', () => {
       '/jobs/j1/overrides?year=2026': [{ id: 'o4', month: 4 }],
       '/jobs/j1/bonuses': [{ label: 'May', paymentDate: '2026-05-31T00:00:00.000Z' }, { label: 'June', paymentDate: '2026-06-01T00:00:00.000Z' }],
       '/budget-years/y26/payments?month=5': { items: [{ kind: 'expense', entryId: 'e1', label: 'Rent' }, { kind: 'savings', entryId: 'e1', label: 'Buffer' }], totals: { due: '10.00' } },
-      '/budget-years/y26/occurrences?month=5': { items: [{ id: 'p1', kind: 'expense', entryId: 'e1' }], overdue: [{ id: 'p0', kind: 'expense', label: 'Rent', month: 4, dueAmount: '5.00' }] },
+      '/budget-years/y26/occurrences?month=5': { items: [{ id: 'p1', kind: 'expense', entryId: 'e1' }], overdue: [{ id: 'p0', kind: 'expense', label: 'Rent', month: 4, dueAmount: '5.00' }], transferPaymentMethod: 'MANUAL' },
+      '/budget-years/y26/transfers': [
+        { id: 't6', year: 2026, month: 6, calculatedAmount: '100', actualAmount: null, status: 'PENDING' },
+        { id: 't5', year: 2026, month: 5, calculatedAmount: '100', actualAmount: '110', status: 'ADJUSTED' },
+        { id: 't4', year: 2026, month: 4, calculatedAmount: '90', actualAmount: null, status: 'PENDING' },
+        { id: 't3', year: 2026, month: 3, calculatedAmount: '90', actualAmount: '90', status: 'PAID' },
+      ],
     })
     expect(JSON.parse(r.text)).toMatchObject({
       period: '2026-05',
@@ -132,6 +138,8 @@ describe('get_month_overview', () => {
       income: [{ jobId: 'j1', name: 'Nurse', net: 60, hasPayslip: false, monthsWithPayslip: [4], bonuses: [{ label: 'May' }] }],
       payments: [{ label: 'Rent', paymentId: 'p1' }, { label: 'Buffer' }],
       unpaidFromEarlierMonths: [{ paymentId: 'p0', label: 'Rent', month: 4, amount: '5.00' }],
+      transfer: { transferId: 't5', plannedAmount: '100', transferredAmount: '110', isPaid: true, paymentMethod: 'MANUAL' },
+      unpaidTransfersFromEarlierMonths: [{ transferId: 't4', month: 4, plannedAmount: '90', isPaid: false }],
     })
     expect(JSON.parse(r.text).payments[1].paymentId).toBeUndefined()
   })

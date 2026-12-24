@@ -110,6 +110,18 @@ describe('changeRows', () => {
     expect(changeRows('EXPENSE', before, null, names)).toEqual(added.map((r) => ({ ...r, from: r.to, to: null })))
   })
 
+  it('shows why a payment was taken off the list, and what was transferred', () => {
+    const payment = { type: 'EXPENSE', status: 'PENDING', dismissReason: null }
+    expect(changeRows('PAYMENT', payment, { ...payment, status: 'DISMISSED', dismissReason: 'PAID_ELSEWHERE' }, names))
+      .toEqual([{ label: 'Status', from: 'Not paid', to: 'Taken off the list (paid elsewhere)' }])
+    const transfer = snapshot('TRANSFER', { year: 2026, month: 12, calculatedAmount: '4000', status: 'PENDING', actualAmount: null })
+    expect(changeTitle('TRANSFER', transfer)).toBe('Household transfer, December 2026')
+    expect(changeRows('TRANSFER', transfer, { ...transfer, status: 'ADJUSTED', actualAmount: 4100 }, names)).toEqual([
+      { label: 'Status', from: 'Not paid', to: 'Paid' },
+      { label: 'Transferred amount', from: null, to: '4100.00', currency: 'DKK' },
+    ])
+  })
+
   it('lists the deductions of a payslip', () => {
     const after = snapshot('PAYSLIP', { year: 2026, month: 12, grossAmount: 30000, netAmount: 18105, payslipLines: lines, deductionsSource: 'MANUAL' })
     expect(changeTitle('PAYSLIP', after)).toBe('Payslip December 2026')

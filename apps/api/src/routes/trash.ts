@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { assertHouseholdAccess } from '../lib/ownership'
 import { recalculateTransfer } from '../lib/budgetTransfer'
-import { recalculateSalaryDeductions } from './jobs'
+import { restoreTaxCard } from './jobs'
 
 // Deleting expenses, savings and income records moves them to a trash instead of
 // removing them (financial data is never hard-deleted). These routes list trashed
@@ -168,11 +168,9 @@ export async function trashRoutes(fastify: FastifyInstance) {
       case 'taxcard': {
         const r = await prisma.taxCardSettings.findFirst({ where })
         if (r) {
-          await prisma.taxCardSettings.update({ where: { id: itemId }, data: restore })
           jobId = r.jobId
-          // Deductions calculated from tax cards depend on which cards are live
-          const owner = await prisma.job.findUniqueOrThrow({ where: { id: r.jobId }, select: { country: true } })
-          await recalculateSalaryDeductions(r.jobId, owner.country).catch((err) => fastify.log.error({ err }, 'recalculateSalaryDeductions failed'))
+          const owner = await prisma.job.findUniqueOrThrow({ where: { id: r.jobId }, select: { id: true, country: true } })
+          await prisma.$transaction((tx) => restoreTaxCard(tx, owner, itemId))
         }
         break
       }

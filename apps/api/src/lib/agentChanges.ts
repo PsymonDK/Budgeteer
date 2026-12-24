@@ -158,16 +158,30 @@ const IncomeShareInput = z.object({
 
 const PaymentInput = z.object({
   paymentId: recordId.describe('From get_month_overview'),
-  status: z.enum(['PAID', 'PENDING']).describe('PENDING takes a payment that was marked by mistake back to unpaid'),
+  status: z.enum(['PAID', 'PENDING', 'DISMISSED']).describe('PENDING takes a payment that was marked by mistake back to unpaid. DISMISSED takes it off the list without marking it paid, and needs a reason'),
+  reason: z.enum(['PAID_ELSEWHERE', 'SKIPPED']).optional().describe('Only with DISMISSED. PAID_ELSEWHERE: paid in a way Budgeteer does not follow; SKIPPED: not paid this month. Ask the user'),
+})
+
+const TransferInput = z.object({
+  transferId: recordId.describe('From get_month_overview'),
+  status: z.enum(['PAID', 'PENDING']).describe('PENDING takes a transfer that was marked by mistake back to unpaid'),
+  amount: amount.optional().describe(`What was transferred, when it was not the planned amount. ${AMOUNT_NOTE}`),
+})
+
+const REMOVABLE = ['EXPENSE', 'SAVINGS', 'PAYSLIP', 'SALARY', 'BONUS', 'TAX_CARD'] as const
+
+const RestoreInput = z.object({
+  record: z.enum(REMOVABLE).describe('From list_trash'),
+  id: recordId,
 })
 
 const RemovalInput = z.object({
-  record: z.enum(['EXPENSE', 'SAVINGS', 'PAYSLIP', 'SALARY', 'BONUS', 'TAX_CARD']).describe('PAYSLIP is one month\'s pay (an "override" in get_my_income)'),
+  record: z.enum(REMOVABLE).describe('PAYSLIP is one month\'s pay (an "override" in get_my_income)'),
   id: recordId,
 })
 
 /** What each prepare tool takes. */
-export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, TAX_CARD: TaxCardInput, BONUS: BonusInput, JOB: JobInput, INCOME_SHARE: IncomeShareInput, PAYMENT: PaymentInput, PRICE: PriceInput, REMOVAL: RemovalInput }
+export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, TAX_CARD: TaxCardInput, BONUS: BonusInput, JOB: JobInput, INCOME_SHARE: IncomeShareInput, PAYMENT: PaymentInput, TRANSFER: TransferInput, PRICE: PriceInput, REMOVAL: RemovalInput, RESTORE: RestoreInput }
 
 export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   ExpenseInput.extend({ kind: z.literal('EXPENSE') }),
@@ -179,8 +193,10 @@ export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   JobInput.extend({ kind: z.literal('JOB') }),
   IncomeShareInput.extend({ kind: z.literal('INCOME_SHARE') }),
   PaymentInput.extend({ kind: z.literal('PAYMENT') }),
+  TransferInput.extend({ kind: z.literal('TRANSFER') }),
   PriceInput.extend({ kind: z.literal('PRICE') }),
   RemovalInput.extend({ kind: z.literal('REMOVAL') }),
+  RestoreInput.extend({ kind: z.literal('RESTORE') }),
 ])
 
 export type AgentPayslipLine = z.infer<typeof lines>[number]
@@ -274,11 +290,12 @@ export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {
   JOB: ['name', 'employer', 'country', 'startDate', 'endDate'],
   INCOME_SHARE: ['householdId', 'budgetYearId', 'allocationPct'],
   PAYMENT: ['type', 'entryLabel', 'month', 'dueAmount', 'status', 'dismissReason', 'actualAmount', 'paidAt'],
+  TRANSFER: ['year', 'month', 'calculatedAmount', 'status', 'actualAmount', 'paidAt'],
   PRICE: [], // several lines, see priceSnapshot
 }
 
 // Changed by the daily currency update, so a difference isn't someone's edit
-const SYSTEM_FIELDS = new Set(['monthlyEquivalent', 'forwardMonthlyEquivalent', 'rateUsed', 'rateDate', 'originalAmount', 'entryLabel', 'dueAmount'])
+const SYSTEM_FIELDS = new Set(['monthlyEquivalent', 'forwardMonthlyEquivalent', 'rateUsed', 'rateDate', 'originalAmount', 'entryLabel', 'dueAmount', 'calculatedAmount'])
 // Follow the tax card when the net is calculated from it
 const TAX_CARD_FIELDS = new Set(['netAmount', 'payslipLines', 'pensionEmployerMonthly'])
 
@@ -485,8 +502,12 @@ const SHOWN: Record<AgentChangeKind, Field[]> = {
     { label: 'Share of the income', show: (s) => `${Number(s.allocationPct)}%` },
   ],
   PAYMENT: [
-    { label: 'Status', show: (s) => PAYMENT_STATUS[String(s.status)] },
+    { label: 'Status', show: (s) => `${PAYMENT_STATUS[String(s.status)]}${s.dismissReason ? ` (${s.dismissReason === 'SKIPPED' ? 'skipped this month' : 'paid elsewhere'})` : ''}` },
     { label: 'Paid amount', amountIn: 'base', show: money('actualAmount') },
+  ],
+  TRANSFER: [
+    { label: 'Status', show: (s) => (s.status === 'PENDING' ? 'Not paid' : 'Paid') },
+    { label: 'Transferred amount', amountIn: 'base', show: money('actualAmount') },
   ],
   PRICE: [
     { label: 'Price', show: prices },
@@ -554,6 +575,7 @@ export function changeTitle(kind: AgentChangeKind, s: Snapshot): string {
   if (kind === 'JOB') return String(s.name)
   if (kind === 'INCOME_SHARE') return 'Share of income'
   if (kind === 'PAYMENT') return `${s.entryLabel}, ${MONTHS[Number(s.month) - 1]}`
+  if (kind === 'TRANSFER') return `Household transfer, ${MONTHS[Number(s.month) - 1]} ${s.year}`
   if (kind === 'PRICE') return `${s.label}, new price ${s.oneMonth ? 'in' : 'from'} ${MONTHS[Number(s.month) - 1]}`
   return String(s.label)
 }
