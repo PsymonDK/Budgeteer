@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Agents can handle tax cards and the whole payslip (#338)** — an agent can add, change or remove your tax card, for example when you paste the one for the new year, and shows how the net of each salary, payslip and bonus calculated from it changes before you say yes. It can also use a payslip as the tax card and the salary from that month on, like the payslip import in the app: all of it is saved together or not at all, and one undo puts everything back.
+
+### Fixed
+- **Agents dropped pay parts and the employer's pension (#338)** — when an agent replaced a payslip or entered a raise for pay that is split into parts, the parts and the employer's pension disappeared without a warning, and the net from the tax card could then be wrong. Both are now read, shown and kept. When the gross changes, the agent has to ask for the new parts.
+- **A net from the tax card is checked again when saving (#338)** — if the tax card changed after an agent showed you a salary or bonus, that change is no longer saved with another net than you saw.
+
 ## [0.65.0] - 2026-12-24 — Net pay as on the payslip
 
 ### Added

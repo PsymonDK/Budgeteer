@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { Decimal } from '@prisma/client/runtime/client'
 import {
-  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, listConflicts, monthlyDifference, netFromLines, payslipMismatch, PrepareChangeSchema,
-  snapshot, toPayslipLines, unusualPayWarning,
+  amBidragWarning, changeRows, changeTitle, entryAmountWarning, isSameRecord, listConflicts, monthlyDifference, netFromLines, payDifference, payPartsMismatch, payslipMismatch, pensionPctWarning, PrepareChangeSchema,
+  samePayRecords, snapshot, taxCardFromPayslip, taxCardWarnings, toPayslipLines, unusualPayWarning, type PayRecord,
 } from './agentChanges'
 
 // Gross 30,000: pension 1,200 and ATP 99 before tax, 8% AM-bidrag of 28,701, then tax and canteen
@@ -114,6 +114,57 @@ describe('changeRows', () => {
     const after = snapshot('PAYSLIP', { year: 2026, month: 12, grossAmount: 30000, netAmount: 18105, payslipLines: lines, deductionsSource: 'MANUAL' })
     expect(changeTitle('PAYSLIP', after)).toBe('Payslip December 2026')
     expect(changeRows('PAYSLIP', null, after, names).find((r) => r.label === 'Deductions')?.to).toContain('Canteen 300.00; Free phone 275.00 (benefit, not deducted)')
+  })
+})
+
+describe('tax card from a payslip', () => {
+  const parts = [{ label: 'Salary', amount: 50000, pensionable: true }, { label: 'Supplement', amount: 3000, pensionable: false }]
+
+  it('works out the percentages from what pension is calculated from', () => {
+    const card = taxCardFromPayslip(53000, parts, [
+      { label: 'Pension', amount: 2515, type: 'employee_pension' },
+      { label: 'Free phone', amount: 300, type: 'benefit_in_kind', pensionable: true },
+      { label: 'Company car', amount: 4000, type: 'benefit_in_kind' },
+      { label: 'Car scheme', amount: 2000, type: 'gross_deduction' },
+    ], 5030)
+    expect(card).toEqual({
+      pensionEmployeePct: 5, pensionEmployerPct: 10, atpAmount: null, netItems: [],
+      bruttoItems: [{ label: 'Car scheme', monthlyAmount: 2000 }],
+      benefitItems: [{ label: 'Free phone', monthlyAmount: 300, pensionable: true }, { label: 'Company car', monthlyAmount: 4000, pensionable: false }],
+    })
+  })
+
+  it('warns about unlikely figures', () => {
+    expect(pensionPctWarning(5, 10.01, null)).toBeNull()
+    expect(pensionPctWarning(4.72, 10)).toContain('4.72%')
+    expect(taxCardWarnings(38, 4300)).toEqual([])
+    expect(taxCardWarnings(3.8, 51600)).toHaveLength(2)
+    expect(payPartsMismatch(53000, parts)).toBeNull()
+    expect(payPartsMismatch(54000, parts)).toContain('53000.00')
+  })
+})
+
+describe('changes to several records of pay', () => {
+  const record = (kind: PayRecord['kind'], id: string | null, values: Record<string, unknown>): PayRecord => ({ kind, id, values })
+  const old = record('SALARY', 's1', { effectiveFrom: '2026-01-01T00:00:00.000Z', grossAmount: '50000', netAmount: '30000' })
+  const added = record('SALARY', 's2', { effectiveFrom: '2027-01-01T00:00:00.000Z', grossAmount: '50000', netAmount: '30500' })
+  const card = record('TAX_CARD', 't1', { effectiveFrom: '2027-01-01T00:00:00.000Z', traekprocent: '38', personfradragMonthly: '4300' })
+
+  it('shows a new salary next to the one it takes over from', () => {
+    const difference = payDifference([old], [added, card, old])
+    expect(difference.before).toEqual([])
+    expect(difference.after.map((r) => r.id)).toEqual(['t1', 's2'])
+    const rows = changeRows('TAX_CARD', { records: difference.before }, { records: difference.after }, new Map())
+    expect(rows).toContainEqual({ label: 'Tax rate', from: null, to: '38%' })
+    expect(rows).toContainEqual({ label: 'Net, salary from 2027-01-01', from: '30000.00', to: '30500.00', currency: 'DKK' })
+    expect(rows.some((r) => r.label.startsWith('Gross'))).toBe(false)
+  })
+
+  it('compares what was saved with what was shown, whatever the order of the keys', () => {
+    const shown = [{ ...added, id: null }]
+    expect(samePayRecords(shown, [record('SALARY', 's9', { netAmount: '30500', grossAmount: '50000', effectiveFrom: added.values.effectiveFrom })])).toBe(true)
+    expect(samePayRecords(shown, [record('SALARY', 's9', { ...added.values, netAmount: '30501' })])).toBe(false)
+    expect(samePayRecords([old], [{ ...old, id: 'other' }])).toBe(false)
   })
 })
 

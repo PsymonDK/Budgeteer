@@ -31,7 +31,7 @@ const READ_TOOLS = [
 ]
 const CHANGE_TOOLS = [
   'list_categories_and_accounts', 'prepare_expense', 'prepare_price_change', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
-  'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_removal', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
+  'prepare_tax_card', 'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_removal', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
 ]
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
@@ -569,6 +569,115 @@ async function runTests(t, session) {
     assertAmount((await pay(`${YEAR + 3}-01`)).net, 26768)
   })
 
+  // Everything the test job pays, as stored
+  const jobPay = async () => Object.fromEntries(await Promise.all(['taxcard', 'salary', 'overrides', 'bonuses'].map(async (part) => [part, await app(session, 'GET', `/jobs/${jobId}/${part}`)])))
+  const netIn = async (period) => (await pay(period)).net
+
+  await t.test('adds, changes and removes a tax card, and undoes it', async () => {
+    const next = { jobId, effectiveFrom: `${YEAR + 4}-01-01`, taxRate: 41, monthlyDeduction: 5200 }
+    assert.match(await agent.refused('prepare_tax_card', { ...next, taxRate: undefined }), /taxRate/)
+    const prepared = await roundTrip('prepare_tax_card', next, jobPay, async (after, start) => {
+      assert.equal(after.taxcard.length, start.taxcard.length + 1)
+      assert.equal(after.salary.length, start.salary.length + 1)
+      assertAmount(await netIn(`${YEAR + 4}-01`), 25981)
+      assertAmount(await netIn(`${YEAR + 3}-12`), 26768)
+    })
+    assert.equal(shown(prepared, 'Own pension'), '5%')
+    assert.equal(shown(prepared, `Net, salary from ${YEAR + 4}-01-01`, 'from'), '26768.00')
+    assert.equal(shown(prepared, `Net, salary from ${YEAR + 4}-01-01`), '25981.00')
+    assert.match(warningsOf(prepared), /copied from the tax card of/)
+    assert.match(warningsOf(await agent.call('prepare_tax_card', { ...next, monthlyDeduction: 62400 })), /not the yearly one/)
+
+    const { jobs } = await agent.call('get_my_income')
+    const [latest] = jobs.find((j) => j.id === jobId).taxCards
+    assert.equal(Number(latest.taxRate), 39)
+    await roundTrip('prepare_tax_card', { id: latest.id, taxRate: 40 }, jobPay, async () => assertAmount(await netIn(`${YEAR + 3}-01`), 26334))
+    await roundTrip('prepare_removal', { record: 'TAX_CARD', id: latest.id }, jobPay, async (after, start) => {
+      assert.equal(after.taxcard.length, start.taxcard.length - 1)
+      assertAmount(await netIn(`${YEAR + 3}-01`), 26334)
+    })
+  })
+
+  // The same payslip as in the app's import above, as an agent reads it
+  const fullPayslip = {
+    jobId, year: YEAR + 5, month: 6, grossAmount: 53000, netAmount: 26334, currencyCode: 'DKK', pensionEmployer: 5030,
+    payParts: [{ label: 'Salary', amount: 50000, pensionable: true }, { label: 'Supplement', amount: 3000, pensionable: false }],
+    lines: [
+      { label: 'Car scheme', amount: 2000, type: 'gross_deduction' }, { label: 'Pension', amount: 2515, type: 'employee_pension' }, { label: 'ATP', amount: 99, type: 'atp' },
+      { label: 'Company car', amount: 4000, type: 'benefit_in_kind' }, { label: 'Free phone', amount: 300, type: 'benefit_in_kind', pensionable: true },
+      { label: 'AM-bidrag', amount: 4214, type: 'am_bidrag' }, { label: 'A-skat', amount: 17388, type: 'a_skat' }, { label: 'Canteen', amount: 450, type: 'net_deduction' },
+    ],
+  }
+  const asTaxCard = { taxCard: { taxRate: 40, monthlyDeduction: 5000 }, useAsSalary: true }
+
+  await t.test('a payslip becomes the tax card and the salary in one change, and undoes it', async () => {
+    const prepared = await roundTrip('prepare_payslip', { ...fullPayslip, ...asTaxCard }, jobPay, async (after, start) => {
+      for (const part of ['taxcard', 'salary', 'overrides']) assert.equal(after[part].length, start[part].length + 1, part)
+      assertAmount(await netIn(`${YEAR + 5}-06`), 26334)
+      assertAmount(await netIn(`${YEAR + 5}-07`), 26334)
+      assert.equal(after.salary[0].deductionsSource, 'CALCULATED')
+      const [card] = after.taxcard
+      assert.deepEqual([card.pensionEmployeePct, card.pensionEmployerPct, card.atpAmount].map(Number), [5, 10, 99])
+    })
+    assert.equal(shown(prepared, 'Pay parts'), 'Salary 50000.00; Supplement 3000.00 (without pension)')
+    assert.equal(shown(prepared, 'Employer pension'), '5030.00')
+    assert.equal(shown(prepared, 'Tax card: tax rate'), '40%')
+    assert.doesNotMatch(warningsOf(prepared), /Budgeteer calculates|unusual percentage/)
+
+    // A misread tax rate shows in the net it gives, and pension from the wrong amount in its percentage
+    const misreadCard = await agent.call('prepare_payslip', { ...fullPayslip, ...asTaxCard, taxCard: { taxRate: 30, monthlyDeduction: 5000 } })
+    assert.match(warningsOf(misreadCard), /Budgeteer calculates/)
+    const allWithPension = fullPayslip.payParts.map((part) => ({ ...part, pensionable: true }))
+    assert.match(warningsOf(await agent.call('prepare_payslip', { ...fullPayslip, ...asTaxCard, payParts: allWithPension })), /unusual percentage/)
+  })
+
+  await t.test('never drops pay parts or employer pension by itself', async () => {
+    const raise = { jobId, effectiveFrom: `${YEAR + 5}-01-01`, grossAmount: 54000, currencyCode: 'DKK' }
+    assert.match(await agent.refused('prepare_salary', raise), /split into Salary 50000\.00, Supplement 3000\.00 \(without pension\)/)
+    const parts = (salary) => [{ label: 'Salary', amount: salary, pensionable: true }, { label: 'Supplement', amount: 3000, pensionable: false }]
+    assert.match(await agent.refused('prepare_salary', { ...raise, payParts: parts(50000) }), /add up to 53000\.00/)
+    await roundTrip('prepare_salary', { ...raise, payParts: parts(51000) }, jobPay, (after) => assert.equal(after.salary[0].payParts[0].amount, 51000))
+
+    const { id } = await agent.call('prepare_payslip', fullPayslip)
+    const [saved] = await agent.call('save_changes', { changeIds: [id] })
+    assert.ok(saved.saved, saved.error)
+    const { payParts: _parts, pensionEmployer: _pension, ...without } = fullPayslip
+    const replaced = await agent.call('prepare_payslip', { ...without, lines: without.lines.map((line) => (line.type === 'net_deduction' ? { ...line, amount: 440 } : line)), netAmount: 26344 })
+    assert.deepEqual(replaced.changes.map((row) => row.label), ['Net', 'Deductions'])
+    assert.match(await agent.refused('prepare_payslip', { ...without, grossAmount: 53100, netAmount: 26434 }), /split into/)
+    await agent.call('undo_change', { changeId: id })
+  })
+
+  await t.test('does not save a net that a new tax card has changed', async () => {
+    const card = await agent.call('prepare_tax_card', { jobId, effectiveFrom: `${YEAR + 5}-01-01`, taxRate: 42, monthlyDeduction: 5000 })
+    const salary = await agent.call('prepare_salary', { jobId, effectiveFrom: `${YEAR + 5}-03-01`, grossAmount: 53000, currencyCode: 'DKK' })
+    const list = await agent.call('review_changes', { changeIds: [card.id, salary.id] })
+    assert.match(list.conflicts.join(), /Save change 1 first, then prepare 2 again/)
+    const [savedCard, savedSalary] = await agent.call('save_changes', { changeIds: [card.id, salary.id] })
+    assert.ok(savedCard.saved, savedCard.error)
+    assert.match(savedSalary.error, /changed in Budgeteer after/)
+
+    // Pay entered after the card is calculated again when the card is undone
+    const later = await save(await agent.call('prepare_salary', { jobId, effectiveFrom: `${YEAR + 5}-03-01`, grossAmount: 53000, currencyCode: 'DKK' }))
+    await agent.call('undo_change', { changeId: card.id })
+    assertAmount(await netIn(`${YEAR + 5}-03`), 26768)
+    await agent.call('undo_change', { changeId: later.id })
+  })
+
+  await t.test('a new job with its whole payslip in one list, and undoes it', async () => {
+    const jobIds = async () => (await app(session, 'GET', `/users/${me.id}/jobs`)).map((j) => j.id)
+    const start = await jobIds()
+    const job = await agent.call('prepare_job', { name: MARK, employer: 'Made up new', startDate: `${PERIOD}-01` })
+    const slip = await agent.call('prepare_payslip', { ...fullPayslip, ...asTaxCard, jobId: job.id, year: YEAR, month: MONTH })
+    assert.deepEqual(await jobIds(), start, 'preparing added the job')
+    const saved = await agent.call('save_changes', { changeIds: [slip.id, job.id] })
+    assert.ok(saved.every((change) => change.saved), JSON.stringify(saved))
+    const [added] = (await jobIds()).filter((id) => !start.includes(id))
+    assert.equal((await app(session, 'GET', `/jobs/${added}/taxcard`)).length, 1)
+    for (const { id } of [slip, job]) await agent.call('undo_change', { changeId: id })
+    assert.deepEqual(await jobIds(), start)
+  })
+
   await t.test('refuses a change that was not prepared and shown', async () => {
     const direct = await refusal(token, 'POST', `/budget-years/${simulation}/expenses`, newExpense)
     assert.equal(direct.code, 'API_TOKEN_PREPARE_FIRST')
@@ -685,6 +794,7 @@ async function runTests(t, session) {
     await agent.refused('prepare_removal', { record: 'EXPENSE', id: expense.id })
     assert.match(await agent.refused('prepare_payslip', { jobId: job.id, ...payslip() }), /Job not found/)
     assert.match(await agent.refused('prepare_job', { id: job.id, name: 'Mine now' }), /Job not found/)
+    assert.match(await agent.refused('prepare_tax_card', { jobId: job.id, effectiveFrom: `${YEAR}-01-01`, taxRate: 38, monthlyDeduction: 4000 }), /Job not found/)
     await agent.refused('prepare_income_share', { jobId, householdId: theirs.id, pct: 10 })
     const [theirPayment] = (await app(other, 'GET', `/budget-years/${year.id}/occurrences`)).items
     if (theirPayment) assert.match(await agent.refused('prepare_payment', { paymentId: theirPayment.id, status: 'PAID' }), /Payment not found/)

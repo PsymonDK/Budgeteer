@@ -136,6 +136,10 @@ enum AgentChangeKind {
   PAYMENT
   // An expense's new price from a month on or for one month, as lines of its own
   PRICE
+  // A tax card, with the pay that is calculated from it
+  TAX_CARD
+  // A payslip that also becomes the tax card, the salary or both
+  PAY_SETUP
 }
 
 enum AgentChangeAction {
