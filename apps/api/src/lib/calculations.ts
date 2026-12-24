@@ -24,14 +24,37 @@ export function activeMonthCount(startMonth: number | null, endMonth: number | n
 }
 
 /**
- * Adjusts a monthly equivalent to reflect a partial-year expense.
- * monthlyEquivalent is the per-period cost; this returns the annual average (÷12).
- * For a full-year expense both bounds are null → no adjustment.
+ * The months (1-12) an expense is paid in: every active month, or for lump sums the quarter ends
+ * (QUARTERLY), June and December (BIANNUAL) or the last active month (ANNUAL).
  */
-export function calcAnnualAverage(monthlyEquivalent: Decimal, startMonth: number | null, endMonth: number | null): Decimal {
+export function paymentMonths(frequency: Frequency, startMonth: number | null, endMonth: number | null): number[] {
+  const start = startMonth ?? 1
+  const end = endMonth ?? 12
+  if (frequency === 'ANNUAL') return [end]
+  const every = frequency === 'QUARTERLY' ? 3 : frequency === 'BIANNUAL' ? 6 : 1
+  return Array.from({ length: 12 }, (_, i) => i + 1).filter((m) => m % every === 0 && m >= start && m <= end)
+}
+
+/**
+ * What an expense costs per active month. Worked out from the amount when it is given: the
+ * stored average is rounded, so 332 in one month would come back as 332.04.
+ */
+export function calcMonthlyWhenActive(expense: {
+  monthlyEquivalent: Decimal
+  startMonth: number | null
+  endMonth: number | null
+  amount?: Decimal
+  frequency?: Frequency
+  rateUsed?: Decimal | null
+}): Decimal {
+  const { monthlyEquivalent, startMonth, endMonth, amount, frequency, rateUsed } = expense
   const months = activeMonthCount(startMonth, endMonth)
-  if (months === 12) return monthlyEquivalent
-  return new Decimal(monthlyEquivalent.toString()).mul(months).div(12)
+  if (months === 12) return new Decimal(monthlyEquivalent.toString())
+  if (months === 0) return new Decimal(0)
+  const average = amount && frequency
+    ? calcMonthlyInBase(amount, rateUsed ?? 1, frequency, startMonth, endMonth)
+    : new Decimal(monthlyEquivalent.toString())
+  return average.mul(12).div(months).toDecimalPlaces(2)
 }
 
 /**
@@ -63,19 +86,15 @@ export function calcForwardMonthlyNeed(
 /**
  * Returns the scheduled amount due for a single occurrence of an expense in a given month.
  * Returns null if the expense is not active in that month (outside startMonth/endMonth).
- * For partial-year expenses, reverses the annual-average to get the per-active-month amount.
  */
 export function calcOccurrenceScheduledAmount(
-  expense: { monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null },
+  expense: Parameters<typeof calcMonthlyWhenActive>[0],
   month: number,
 ): Decimal | null {
   const start = expense.startMonth ?? 1
   const end = expense.endMonth ?? 12
   if (month < start || month > end) return null
-  const active = activeMonthCount(expense.startMonth, expense.endMonth)
-  if (active === 12) return new Decimal(expense.monthlyEquivalent.toString())
-  // monthlyEquivalent = perActiveMonth * active / 12 → invert to get perActiveMonth
-  return new Decimal(expense.monthlyEquivalent.toString()).mul(12).div(active)
+  return calcMonthlyWhenActive(expense)
 }
 
 export function deriveBudgetStatus(year: number): 'ACTIVE' | 'FUTURE' | 'RETIRED' {
@@ -86,9 +105,9 @@ export function deriveBudgetStatus(year: number): 'ACTIVE' | 'FUTURE' | 'RETIRED
 }
 
 /**
- * The stored monthlyEquivalent in base currency: amount × rate, normalised to a month
- * by frequency, then averaged over the active months of the year. Used on save and
- * by the daily FX sync so both always agree.
+ * The stored monthlyEquivalent in base currency: what is paid in the year (amount × rate,
+ * in the months it is active) divided by 12. Used on save and by the daily FX sync so both
+ * always agree.
  */
 export function calcMonthlyInBase(
   amount: Decimal | number | string,
@@ -98,7 +117,9 @@ export function calcMonthlyInBase(
   endMonth: number | null = null,
 ): Decimal {
   const inBase = new Decimal(amount.toString()).mul(new Decimal(rate.toString()))
-  return calcAnnualAverage(calcMonthlyEquivalent(inBase, frequency), startMonth, endMonth)
+  const payments = paymentMonths(frequency, startMonth, endMonth).length
+  const isLumpSum = frequency === 'QUARTERLY' || frequency === 'BIANNUAL' || frequency === 'ANNUAL'
+  return (isLumpSum ? inBase : calcMonthlyEquivalent(inBase, frequency)).mul(payments).div(12)
 }
 
 /**
@@ -116,32 +137,15 @@ export function expenseMonthSchedule(expense: {
   amount: Decimal
   rateUsed: Decimal | null
 }): (string | null)[] {
-  const start = expense.startMonth ?? 1
-  const end = expense.endMonth ?? 12
-  const months = activeMonthCount(expense.startMonth, expense.endMonth)
-  const perMonth = months > 0
-    ? new Decimal(expense.monthlyEquivalent.toString()).mul(12).div(months).toDecimalPlaces(2).toFixed(2)
-    : '0.00'
   const perOccurrence = new Decimal(expense.amount.toString())
     .mul(new Decimal(expense.rateUsed?.toString() ?? '1'))
     .toDecimalPlaces(2)
     .toFixed(2)
 
   const schedule: (string | null)[] = Array(12).fill(null)
-  const inRange = (m: number) => m >= start && m <= end
-  switch (expense.frequency) {
-    case 'QUARTERLY':
-      for (const m of [3, 6, 9, 12]) if (inRange(m)) schedule[m - 1] = perOccurrence
-      break
-    case 'BIANNUAL':
-      for (const m of [6, 12]) if (inRange(m)) schedule[m - 1] = perOccurrence
-      break
-    case 'ANNUAL':
-      schedule[end - 1] = perOccurrence
-      break
-    default: // WEEKLY, FORTNIGHTLY, MONTHLY
-      for (let m = start; m <= end; m++) schedule[m - 1] = perMonth
-  }
+  const isLumpSum = ['QUARTERLY', 'BIANNUAL', 'ANNUAL'].includes(expense.frequency)
+  const due = isLumpSum ? perOccurrence : calcMonthlyWhenActive(expense).toFixed(2)
+  for (const m of paymentMonths(expense.frequency, expense.startMonth, expense.endMonth)) schedule[m - 1] = due
   return schedule
 }
 

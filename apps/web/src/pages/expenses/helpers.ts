@@ -26,6 +26,9 @@ export function monthRangeLabel(startMonth: number | null, endMonth: number | nu
   return `${MONTH_SHORT[s]}–${MONTH_SHORT[e]}`
 }
 
+/** A yearly payment has one price: its amount is edited instead. */
+export const canChangePrice = (e: Pick<Expense, 'frequency'>) => e.frequency !== 'ANNUAL'
+
 export const emptyForm = (baseCurrency: string): ExpenseForm => ({
   label: '', amount: '', frequency: 'MONTHLY', categoryId: '', frequencyPeriod: '',
   startMonth: '', endMonth: '', dueDay: '', paymentMethod: 'AUTOMATIC', notes: '',

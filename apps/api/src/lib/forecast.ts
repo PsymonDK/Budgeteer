@@ -9,6 +9,7 @@
  * count as a yearly average (amount / 12), and expenses follow the household's
  * budget model. Only current members count, since the forecast looks ahead.
  */
+import type { Frequency } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/client'
 import { activeMonthCount, calcOccurrenceScheduledAmount } from './calculations'
 import { computeIncomeShares, formatSharePct, splitByShares } from './incomeShare'
@@ -38,6 +39,9 @@ export interface ForecastEntry {
   monthlyEquivalent: Decimal
   startMonth?: number | null
   endMonth?: number | null
+  amount?: Decimal
+  frequency?: Frequency
+  rateUsed?: Decimal | null
   ownership: string
   ownedByUserId: string | null
   customSplits: { userId: string; pct: Decimal }[]
@@ -117,7 +121,7 @@ export function findUnallocatedJobs<J extends { id: string; startDate: Date; end
  */
 function amountInMonth(entry: ForecastEntry, month: number, budgetModel: BudgetModel): number {
   if (budgetModel !== 'PAY_NO_PAY') return Number(entry.monthlyEquivalent.toString())
-  const bounds = { monthlyEquivalent: entry.monthlyEquivalent, startMonth: entry.startMonth ?? null, endMonth: entry.endMonth ?? null }
+  const bounds = { ...entry, startMonth: entry.startMonth ?? null, endMonth: entry.endMonth ?? null }
   if (activeMonthCount(bounds.startMonth, bounds.endMonth) === 0) return 0
   return calcOccurrenceScheduledAmount(bounds, month)?.toNumber() ?? 0
 }

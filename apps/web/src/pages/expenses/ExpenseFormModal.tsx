@@ -19,6 +19,8 @@ interface ExpenseFormModalProps {
   error: string
   pending: boolean
   onSubmit: (e: FormEvent) => void
+  /** Opens the dialog for a price from a month on or for one month; absent when that isn't possible. */
+  onChangePrice?: () => void
   onClose: () => void
   categories: Category[]
   currencies: Currency[]
@@ -32,7 +34,7 @@ interface ExpenseFormModalProps {
 
 /** New / edit expense dialog. */
 export function ExpenseFormModal({
-  isEditing, form, setForm, error, pending, onSubmit, onClose, categories, currencies, baseCurrency,
+  isEditing, form, setForm, error, pending, onSubmit, onChangePrice, onClose, categories, currencies, baseCurrency,
   members, hasAccounts, personalAccounts, householdAccounts, fmt,
 }: ExpenseFormModalProps) {
   return (
@@ -64,6 +66,14 @@ export function ExpenseFormModal({
             baseCurrency={baseCurrency}
             fmt={fmt}
           />
+          {onChangePrice && (
+            <p className="text-xs text-gray-500">
+              A new amount counts in every month of this line.{' '}
+              <button type="button" onClick={onChangePrice} className="text-amber-400 hover:text-amber-300 underline">
+                Change the price from a month on, or for one month
+              </button>
+            </p>
+          )}
 
           <div>
             <label htmlFor="expense-form-modal-category" className="block text-xs font-medium text-gray-400 mb-1">Category</label>

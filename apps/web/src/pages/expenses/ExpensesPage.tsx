@@ -23,7 +23,7 @@ import { useAddFromQuery } from '../../hooks/useAddFromQuery'
 import { primaryBtnSm, secondaryBtn, segmentGroup, segmentBtn } from '../../lib/styles'
 import { useFmt, useBaseCurrency } from '../../hooks/useFmt'
 import { getApiError } from '../../lib/apiError'
-import { emptyForm, expensePayload, filterAndSortExpenses, formFromExpense } from './helpers'
+import { canChangePrice, emptyForm, expensePayload, filterAndSortExpenses, formFromExpense } from './helpers'
 import { ExpensesTable } from './ExpensesTable'
 import { ExpenseDetail } from './ExpenseDetail'
 import { ListWithDetail, useDetailSelection } from '../../components/DetailPane'
@@ -32,6 +32,7 @@ import { CategoryIcon } from '../../components/CategoryIcon'
 import { ACCOUNT_TYPE_LABELS } from '../../lib/constants'
 import { ExpenseCalendar } from './ExpenseCalendar'
 import { ExpenseFormModal } from './ExpenseFormModal'
+import { PriceChangeModal } from './PriceChangeModal'
 import type { Expense, ExpenseForm, SortKey } from './types'
 import { restoreUrl, useTrashedToast } from '../../hooks/useTrash'
 import { Page } from '../../components/Page'
@@ -55,6 +56,7 @@ export function ExpensesPage() {
   // Modal state
   const [showAdd, setShowAdd] = useState(false)
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null)
+  const [priceTarget, setPriceTarget] = useState<Expense | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null)
   const [form, setForm] = useState<ExpenseForm>(emptyForm('DKK'))
   const [formError, setFormError] = useState('')
@@ -181,6 +183,16 @@ export function ExpensesPage() {
     },
   })
 
+  const priceMutation = useMutation({
+    mutationFn: (data: { amount: number; month: number; oneMonth: boolean }) =>
+      api.post(`/budget-years/${activeBudgetYear!.id}/expenses/${priceTarget!.id}/price`, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.expenses(activeBudgetYear?.id) })
+      setPriceTarget(null)
+      toast.success('New price saved')
+    },
+  })
+
   const trashedToast = useTrashedToast()
   const deleteMutation = useMutation({
     onError: (err) => toast.error(getApiError(err, 'Failed to delete expense')),
@@ -234,6 +246,13 @@ export function ExpensesPage() {
     setForm(formFromExpense(expense, baseCurrency))
     setFormError('')
     setEditingExpense(expense)
+  }
+
+  function openPrice(expense: Expense) {
+    if (isReadOnly) return
+    closeForm()
+    priceMutation.reset()
+    setPriceTarget(expense)
   }
 
   function closeForm() {
@@ -388,6 +407,7 @@ export function ExpensesPage() {
                     baseCurrency={baseCurrency}
                     onClose={() => detail.select(null)}
                     onEdit={openEdit}
+                    onChangePrice={openPrice}
                     onDelete={setDeleteTarget}
                     fmt={fmt}
                   />
@@ -406,6 +426,7 @@ export function ExpensesPage() {
                 onOpen={openRow}
                 activeId={activeExpense?.id ?? null}
                 onEdit={openEdit}
+                onChangePrice={openPrice}
                 onDelete={setDeleteTarget}
                 isFiltered={filterCategories.size > 0 || filterAccounts.size > 0}
                 totalMonthly={totalMonthly}
@@ -427,6 +448,7 @@ export function ExpensesPage() {
           error={formError}
           pending={isMutating}
           onSubmit={handleSubmit}
+          onChangePrice={editingExpense && canChangePrice(editingExpense) ? () => openPrice(editingExpense) : undefined}
           onClose={closeForm}
           categories={categories}
           currencies={currencies}
@@ -436,6 +458,19 @@ export function ExpensesPage() {
           personalAccounts={personalAccounts}
           householdAccounts={householdAccountOptions}
           fmt={fmt}
+        />
+      )}
+
+      {!isReadOnly && priceTarget && (
+        <PriceChangeModal
+          key={priceTarget.id}
+          expense={priceTarget}
+          year={activeBudgetYear!.year}
+          baseCurrency={baseCurrency}
+          error={priceMutation.error ? getApiError(priceMutation.error, 'Failed to save the new price') : ''}
+          pending={priceMutation.isPending}
+          onSubmit={(data) => priceMutation.mutate(data)}
+          onClose={() => setPriceTarget(null)}
         />
       )}
 

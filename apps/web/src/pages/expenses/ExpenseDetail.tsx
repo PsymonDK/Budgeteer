@@ -1,8 +1,8 @@
-import { Pencil, Trash } from 'lucide-react'
+import { CalendarClock, Pencil, Trash } from 'lucide-react'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { DetailPane, DetailRow, DetailSection } from '../../components/DetailPane'
 import { ordinalDay } from '../../components/entries/DueDayField'
-import { monthRangeLabel } from './helpers'
+import { canChangePrice, monthRangeLabel } from './helpers'
 import { MonthStrip, frequencyLabel } from './ExpensesTable'
 import type { Expense } from './types'
 
@@ -12,12 +12,13 @@ interface ExpenseDetailProps {
   baseCurrency: string
   onClose: () => void
   onEdit: (expense: Expense) => void
+  onChangePrice: (expense: Expense) => void
   onDelete: (expense: Expense) => void
   fmt: (v: number | string, suffix?: string) => string
 }
 
 /** Side-pane view of one expense (wide screens). All amounts come from the API as-is. */
-export function ExpenseDetail({ expense: e, isReadOnly, baseCurrency, onClose, onEdit, onDelete, fmt }: ExpenseDetailProps) {
+export function ExpenseDetail({ expense: e, isReadOnly, baseCurrency, onClose, onEdit, onChangePrice, onDelete, fmt }: ExpenseDetailProps) {
   const range = monthRangeLabel(e.startMonth, e.endMonth)
   const differentAverage = e.monthlyEquivalent !== e.monthlyWhenActive
 
@@ -40,6 +41,14 @@ export function ExpenseDetail({ expense: e, isReadOnly, baseCurrency, onClose, o
           >
             <Pencil size={14} /> Edit
           </button>
+          {canChangePrice(e) && (
+            <button
+              onClick={() => onChangePrice(e)}
+              className="inline-flex items-center gap-2 border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500 text-sm px-3 py-2 rounded-lg transition-colors"
+            >
+              <CalendarClock size={14} /> New price
+            </button>
+          )}
           <button
             onClick={() => onDelete(e)}
             className="inline-flex items-center gap-2 border border-gray-700 text-gray-300 hover:text-red-400 hover:border-red-800 text-sm px-3 py-2 rounded-lg transition-colors"
@@ -62,7 +71,7 @@ export function ExpenseDetail({ expense: e, isReadOnly, baseCurrency, onClose, o
         )}
         <DetailRow label="Per month"><span className="text-amber-400 font-semibold">{fmt(e.monthlyWhenActive)}</span></DetailRow>
         {differentAverage && <DetailRow label="Averaged over the year">{fmt(e.monthlyEquivalent)}</DetailRow>}
-        <DetailRow label="Active">{range ?? 'All year'}</DetailRow>
+        <DetailRow label="Active">{range ?? 'All year'}{e.isOneMonthPrice && ' only'}</DetailRow>
         {e.dueDay != null && <DetailRow label="Due">{ordinalDay(e.dueDay)} of the month</DetailRow>}
         <DetailRow label="Paid">{e.paymentMethod === 'MANUAL' ? 'Manually' : 'Automatically'}</DetailRow>
       </DetailSection>

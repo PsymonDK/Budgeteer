@@ -43,6 +43,7 @@ import { syncRates, BASE_CURRENCY } from './lib/currency'
 import { runAllEnabledAutomations } from './lib/automations'
 import { runBudgetYearLifecycle } from './lib/budgetYearLifecycle'
 import { purgeRefreshTokens } from './lib/sessions'
+import { correctStoredAverages } from './lib/priceLines'
 import { runTransferAutoPay } from './lib/transferAutoPay'
 import { prisma } from './lib/prisma'
 import { toErrorResponse, withErrorCode } from './lib/errors'
@@ -183,6 +184,9 @@ const start = async () => {
         app.log.warn({ err }, 'Initial currency sync failed — rates will load on next daily sync')
       }
     }
+
+    const corrected = await correctStoredAverages().catch((err) => app.log.error({ err }, 'Correcting stored averages failed'))
+    if (corrected) app.log.info(`Corrected the monthly average of ${corrected} expense(s) with a first or last month`)
 
     // Budget-year statuses follow the calendar (FUTURE → ACTIVE → RETIRED). Run now in
     // case the server was down over New Year, and daily after midnight.

@@ -4,6 +4,7 @@ import { prisma, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { assertHouseholdAccess } from '../lib/ownership'
 import { JOB_INCOME_INCLUDE } from '../lib/incomeCalc'
+import { linesForLaterYear } from '../lib/priceLines'
 import { buildForecast, findUnallocatedJobs, pickAllocationYear, pickForecastBasis } from '../lib/forecast'
 
 const ForecastQuerySchema = z.object({
@@ -85,7 +86,7 @@ export async function forecastRoutes(fastify: FastifyInstance) {
         budgetModel: household.budgetModel,
         members: household.members.map((m) => ({ userId: m.userId, name: m.user.name })),
         allocations: allocations.map((a) => ({ job: a.job, userId: a.job.userId, allocationPct: a.allocationPct })),
-        expenses,
+        expenses: year > basis.year ? linesForLaterYear(expenses) : expenses,
         savings,
       }),
     })

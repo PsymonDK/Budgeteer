@@ -10,6 +10,8 @@ export interface Expense {
   frequencyPeriod: string | null
   startMonth: number | null
   endMonth: number | null
+  /** A price for one month only, which next year's budget leaves out */
+  isOneMonthPrice: boolean
   /** Day of the month it's paid (1–31); null = no set day */
   dueDay: number | null
   paymentMethod: PaymentMethod

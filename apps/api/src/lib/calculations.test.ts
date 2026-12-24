@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Decimal } from '@prisma/client/runtime/client'
-import { calcMonthlyEquivalent, calcForwardMonthlyNeed, deriveBudgetStatus, calcMonthlyInBase, expenseMonthSchedule, incomeSplitPct } from './calculations'
+import { calcMonthlyEquivalent, calcForwardMonthlyNeed, deriveBudgetStatus, calcMonthlyInBase, calcOccurrenceScheduledAmount, expenseMonthSchedule, incomeSplitPct } from './calculations'
 
 // ── calcMonthlyEquivalent ─────────────────────────────────────────────────────
 
@@ -137,6 +137,14 @@ describe('calcMonthlyInBase', () => {
     expect(calcMonthlyInBase('1200', '1', 'ANNUAL').toFixed(2)).toBe('100.00')
     expect(calcMonthlyInBase('300', '2', 'QUARTERLY').toFixed(2)).toBe('200.00')
   })
+
+  it('counts the payments of a lump sum with a first or last month', () => {
+    expect(calcMonthlyInBase('1200', '1', 'ANNUAL', null, 10).toFixed(2)).toBe('100.00')
+    expect(calcMonthlyInBase('1200', '1', 'ANNUAL', 10, 10).toFixed(2)).toBe('100.00')
+    expect(calcMonthlyInBase('1200', '1', 'QUARTERLY', 12, null).toFixed(2)).toBe('100.00')
+    expect(calcMonthlyInBase('1200', '1', 'QUARTERLY', null, 9).toFixed(2)).toBe('300.00')
+    expect(calcMonthlyInBase('1200', '1', 'BIANNUAL', 7, null).toFixed(2)).toBe('100.00')
+  })
 })
 
 // ── expenseMonthSchedule ──────────────────────────────────────────────────────
@@ -148,6 +156,12 @@ describe('expenseMonthSchedule', () => {
   it('spreads recurring expenses over the active months', () => {
     const s = expenseMonthSchedule({ ...base, frequency: 'MONTHLY', startMonth: 6, endMonth: 8, monthlyEquivalent: d('250'), amount: d('1000') })
     expect(s).toEqual([null, null, null, null, null, '1000.00', '1000.00', '1000.00', null, null, null, null])
+  })
+
+  it('shows the price itself, not one worked back from the rounded average', () => {
+    const december = { ...base, frequency: 'MONTHLY' as const, startMonth: 12, monthlyEquivalent: d('27.67'), amount: d('332') }
+    expect(expenseMonthSchedule(december)[11]).toBe('332.00')
+    expect(calcOccurrenceScheduledAmount(december, 12)?.toFixed(2)).toBe('332.00')
   })
 
   it('puts quarterly lump sums on quarter ends at the exact converted amount', () => {

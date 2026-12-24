@@ -1,10 +1,10 @@
-import { Pencil, Trash } from 'lucide-react'
+import { CalendarClock, Pencil, Trash } from 'lucide-react'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { DataTable, RowActionButton, type DataColumn } from '../../components/DataTable'
 import { AccountBadge, OwnershipBadges } from '../../components/entries/EntryBadges'
 import { ManualBadge } from '../../components/entries/PaymentMethodField'
 import { FREQUENCIES } from '../../lib/constants'
-import { MONTH_SHORT, monthRangeLabel } from './helpers'
+import { MONTH_SHORT, canChangePrice, monthRangeLabel } from './helpers'
 import type { Expense, SortKey } from './types'
 
 interface ExpensesTableProps {
@@ -22,6 +22,7 @@ interface ExpensesTableProps {
   /** Expense shown in the detail pane. */
   activeId: string | null
   onEdit: (expense: Expense) => void
+  onChangePrice: (expense: Expense) => void
   onDelete: (expense: Expense) => void
   isFiltered: boolean
   totalMonthly: number
@@ -48,7 +49,7 @@ export function MonthStrip({ schedule, fmt }: { schedule: (string | null)[]; fmt
 /** Sortable, selectable expense list with a monthly total footer. */
 export function ExpensesTable({
   expenses, isReadOnly, viewedYear, sortKey, sortAsc, onSort, selectedIds, onToggleSelect, onToggleSelectAll,
-  onOpen, activeId, onEdit, onDelete, isFiltered, totalMonthly, fmt,
+  onOpen, activeId, onEdit, onChangePrice, onDelete, isFiltered, totalMonthly, fmt,
 }: ExpensesTableProps) {
   // An expense has ended if its end month is behind today *in the viewed budget year*
   const now = new Date()
@@ -65,7 +66,7 @@ export function ExpensesTable({
           <span className="flex items-center gap-2 flex-wrap text-white">
             {e.label}
             {rangeLabel && (
-              <span className="text-xs bg-gray-700/60 text-gray-400 border border-gray-600/50 px-2 py-0.5 rounded-full">{rangeLabel}</span>
+              <span className="text-xs bg-gray-700/60 text-gray-400 border border-gray-600/50 px-2 py-0.5 rounded-full">{rangeLabel}{e.isOneMonthPrice && ' only'}</span>
             )}
             {e.notes && <span className="text-gray-500 text-xs" title={e.notes}>📝</span>}
           </span>
@@ -141,6 +142,9 @@ export function ExpensesTable({
       activeId={activeId}
       rowActions={isReadOnly ? undefined : (e) => (
         <>
+          {canChangePrice(e) && (
+            <RowActionButton label={`New price for ${e.label}`} hideWhenNarrow onClick={() => onChangePrice(e)}><CalendarClock size={15} /></RowActionButton>
+          )}
           <RowActionButton label={`Edit ${e.label}`} hideWhenNarrow onClick={() => onEdit(e)}><Pencil size={15} /></RowActionButton>
           <RowActionButton label={`Move ${e.label} to trash`} tone="danger" onClick={() => onDelete(e)}><Trash size={15} /></RowActionButton>
         </>

@@ -30,7 +30,7 @@ const READ_TOOLS = [
   'get_monthly_obligations', 'list_payments', 'get_forecast', 'compare_budget_years', 'get_month_overview',
 ]
 const CHANGE_TOOLS = [
-  'list_categories_and_accounts', 'prepare_expense', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
+  'list_categories_and_accounts', 'prepare_expense', 'prepare_price_change', 'prepare_savings', 'prepare_payslip', 'prepare_salary',
   'prepare_bonus', 'prepare_job', 'prepare_income_share', 'prepare_payment', 'prepare_removal', 'review_changes', 'save_changes', 'list_recent_changes', 'undo_change',
 ]
 
@@ -332,6 +332,42 @@ async function runTests(t, session) {
     assert.match(warningsOf(await agent.call('prepare_expense', newExpense)), /already an entry called/)
   })
 
+  await t.test('changes a price from a month on or for one month, and undoes it', async () => {
+    const label = 'Made-up electricity'
+    const { recordId: id } = await saveNew('prepare_expense', { ...newExpense, label, amount: 270, frequency: 'MONTHLY' })
+    const lines = async () => (await agent.call('list_expenses', { budgetYearId: simulation })).filter((e) => e.label === label)
+    const perMonth = (all) => Array.from({ length: 12 }, (_, i) => all.reduce((sum, e) => sum + Number(e.monthSchedule[i] ?? 0), 0))
+    const figures = async () => { const all = await lines(); return { ...await totals(), lines: all.length, perMonth: perMonth(all) } }
+    const year = (price, ...changed) => Array.from({ length: 12 }, (_, i) => (changed.includes(i + 1) ? price : 270))
+
+    const lasting = await roundTrip('prepare_price_change', { id, amount: 332, month: 11, appliesTo: 'FROM_THIS_MONTH_ON' }, figures, (after, start) => {
+      assertAmount(after.expenses, Number(start.expenses) + (2 * 62) / 12)
+      assert.deepEqual(after.perMonth, year(332, 11, 12))
+      assert.equal(after.lines, 2)
+    })
+    assert.equal(shown(lasting, 'Price', 'from'), '270.00 DKK all year')
+    assert.equal(shown(lasting, 'Price'), '270.00 DKK January to October, then 332.00 DKK November to December')
+    await roundTrip('prepare_price_change', { id, amount: 332, month: 6, appliesTo: 'THIS_MONTH_ONLY' }, figures, (after) => {
+      assert.deepEqual(after.perMonth, year(332, 6))
+      assert.equal(after.lines, 3)
+    })
+
+    // A copy to a later year gets the lasting price, and not the one for June
+    await save(await agent.call('prepare_price_change', { id, amount: 300, month: 6, appliesTo: 'THIS_MONTH_ONLY' }))
+    const last = (await lines()).find((e) => e.endMonth == null)
+    await save(await agent.call('prepare_price_change', { id: last.id, amount: 332, month: 12, appliesTo: 'FROM_THIS_MONTH_ON' }))
+    const later = await app(session, 'POST', `/households/${household.id}/budget-years/${simulation}/copy`, { simulationName: MARK })
+    assert.equal((await app(session, 'GET', `/budget-years/${later.id}/expenses`)).filter((e) => e.label === label).length, 4, 'a simulation keeps every line')
+    if (DISPOSABLE) {
+      const next = await app(session, 'POST', `/households/${household.id}/budget-years/${simulation}/copy`, { year: YEAR + 5 })
+      const copied = (await app(session, 'GET', `/budget-years/${next.id}/expenses`)).filter((e) => e.label === label)
+      assert.deepEqual(copied.map((e) => [Number(e.amount), e.startMonth, e.endMonth, Number(e.monthlyEquivalent)]), [[332, null, null, 332]])
+    }
+
+    assert.match(await agent.refused('prepare_price_change', { id, amount: 400, month: 12, appliesTo: 'THIS_MONTH_ONLY' }), /only counts from January to May/)
+    assert.match(warningsOf(await agent.call('prepare_expense', { id, amount: 280 })), /use prepare_price_change/)
+  })
+
   await t.test('adds, changes and removes savings, and undoes it', async () => {
     const entry = { budgetYearId: simulation, label: 'Made-up holiday fund', amount: 300, frequency: 'QUARTERLY' }
     const bySavings = (difference) => (after, start) => assertAmount(after.savings, Number(start.savings) + difference)
@@ -590,6 +626,13 @@ async function runTests(t, session) {
     const prepared = await roundTrip('prepare_payment', { paymentId, status: 'PAID' }, status, (after) => assert.equal(after, 'PAID'))
     assert.equal(shown(prepared, 'Status', 'from'), 'Not paid')
     assert.match(await agent.refused('prepare_payment', { paymentId, status: 'PENDING' }), /Nothing would change/)
+
+    // A month that is paid stays paid when its price changes, and when that is undone
+    await save(await agent.call('prepare_payment', { paymentId, status: 'PAID' }))
+    const bill = (await agent.call('list_expenses')).find((e) => e.label === 'Made-up manual bill')
+    const paid = async () => (await agent.call('get_month_overview')).payments.filter((p) => p.label === 'Made-up manual bill').map((p) => [p.status, p.paymentId])
+    const month = new Date().getMonth() + 1
+    await roundTrip('prepare_price_change', { id: bill.id, amount: 275, month, appliesTo: 'FROM_THIS_MONTH_ON' }, paid, (after) => assert.deepEqual(after, [['PAID', paymentId]]))
   })
 
   await t.test("can't reach another household or user", onlyDisposable, async () => {

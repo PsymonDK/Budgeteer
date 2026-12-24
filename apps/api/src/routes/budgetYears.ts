@@ -5,6 +5,7 @@ import { prisma, type PrismaTx, notDeleted } from '../lib/prisma'
 import { authenticate } from '../plugins/authenticate'
 import { calcMonthlyInBase, deriveBudgetStatus } from '../lib/calculations'
 import { BASE_CURRENCY, getLatestRate } from '../lib/currency'
+import { linesForLaterYear } from '../lib/priceLines'
 import { assertHouseholdAccess, getActiveMembership } from '../lib/ownership'
 import { recalculateTransfer } from '../lib/budgetTransfer'
 
@@ -95,7 +96,11 @@ export function copiedCurrencyFields(
   rates: CopyRates,
 ) {
   if (!e.currencyCode || e.currencyCode === BASE_CURRENCY) {
-    return { currencyCode: null, originalAmount: null, rateUsed: null, rateDate: null, monthlyEquivalent: e.monthlyEquivalent }
+    return {
+      currencyCode: null, originalAmount: null, rateUsed: null, rateDate: null,
+      // Not the stored average: a retired year keeps one from before it was corrected (#332)
+      monthlyEquivalent: calcMonthlyInBase(e.amount, 1, e.frequency, e.startMonth ?? null, e.endMonth ?? null),
+    }
   }
   const original = e.originalAmount ?? e.amount
   const rate = rates.get(e.currencyCode) ?? e.rateUsed
@@ -116,8 +121,9 @@ async function copyBudgetYearContent(
   targetId: string,
   memberIds: Set<string>,
   rates: CopyRates,
+  toLaterYear: boolean,
 ) {
-  for (const e of source.expenses) {
+  for (const e of toLaterYear ? linesForLaterYear(source.expenses) : source.expenses) {
     const newExpense = await tx.expense.create({
       data: {
         budgetYearId: targetId,
@@ -127,6 +133,8 @@ async function copyBudgetYearContent(
         frequencyPeriod: e.frequencyPeriod,
         startMonth: e.startMonth,
         endMonth: e.endMonth,
+        priceGroupId: toLaterYear ? null : e.priceGroupId,
+        isOneMonthPrice: !toLaterYear && e.isOneMonthPrice,
         dueDay: e.dueDay,
         paymentMethod: e.paymentMethod,
         notes: e.notes,
@@ -315,7 +323,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
         const created = await tx.budgetYear.create({
           data: { householdId, year: data.year, status: deriveBudgetStatus(data.year), copiedFromId: source.id },
         })
-        await copyBudgetYearContent(tx, source, created.id, memberIds, rates)
+        await copyBudgetYearContent(tx, source, created.id, memberIds, rates, data.year > source.year)
         await copyIncomeAllocations(tx, source.incomeAllocations, created.id, memberIds)
         return tx.budgetYear.findUnique({
           where: { id: created.id },
@@ -337,7 +345,7 @@ export async function budgetYearRoutes(fastify: FastifyInstance) {
             copiedFromId: source.id,
           },
         })
-        await copyBudgetYearContent(tx, source, created.id, memberIds, rates)
+        await copyBudgetYearContent(tx, source, created.id, memberIds, rates, false)
         await copyIncomeAllocations(tx, source.incomeAllocations, created.id, memberIds)
         return tx.budgetYear.findUnique({
           where: { id: created.id },

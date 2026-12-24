@@ -124,7 +124,7 @@ budgeteer/
 - userId, name, tokenHash (SHA-256, unique), hint (first characters), scope (`READ` | `WRITE`), expiresAt (nullable; null = never), lastUsedAt (nullable), revokedAt (nullable)
 
 **agent_changes** — changes an agent prepared and saved with a `WRITE` token
-- userId, tokenId, kind (`EXPENSE` | `SAVINGS` | `PAYSLIP` | `SALARY` | `BONUS` | `JOB` | `INCOME_SHARE` | `PAYMENT`), action (`ADD` | `UPDATE` | `DELETE`), status (`PREPARED` | `SAVED` | `UNDONE`)
+- userId, tokenId, kind (`EXPENSE` | `SAVINGS` | `PAYSLIP` | `SALARY` | `BONUS` | `JOB` | `INCOME_SHARE` | `PAYMENT` | `PRICE`), action (`ADD` | `UPDATE` | `DELETE`), status (`PREPARED` | `SAVED` | `UNDONE`)
 - title and context (what is shown), parentId (budget year, job, the user for a job, or the change that adds the job until that is saved; no foreign key, removed with the budget year), recordId (null until an added record exists)
 - body (JSON, the request that saves it), before and after (JSON, the record's stored fields), changes (JSON, the old and new values as shown), warnings (JSON)
 - expiresAt (one hour; unsaved ones are purged hourly), savedAt, undoneAt
@@ -188,6 +188,10 @@ budgeteer/
 - paymentMethod (`AUTOMATIC` | `MANUAL`, default AUTOMATIC) — how it's paid; in PAY_NO_PAY households only MANUAL items are listed to tick off, AUTOMATIC ones are marked paid at month close
 - ownership (`SHARED` | `INDIVIDUAL` | `CUSTOM`), ownedByUserId (nullable), accountId (nullable)
 - currencyCode (nullable), originalAmount (nullable), rateUsed (nullable), rateDate (nullable)
+
+- `monthlyEquivalent` is what is paid in the year ÷ 12 (`calcMonthlyInBase`): the active months of a recurring expense, or the payments of a lump sum that fall in them (`paymentMonths`: QUARTERLY in March, June, September and December, BIANNUAL in June and December, ANNUAL in the last active month). Averages stored before 0.64.0 are corrected at startup (`correctStoredAverages`)
+- priceGroupId (nullable), isOneMonthPrice — **a changed price is a new line, by design**, so the history stays visible: `POST …/expenses/:expenseId/price` ends the line and starts a new one from a month on, or puts a line for one month between two with the old price (`planPriceLines` in `lib/priceLines.ts`). The lines share a priceGroupId. QUARTERLY and BIANNUAL lines change between payment periods, so each month's share stays right. Occurrences move along with their months, so a paid month stays paid
+- A later year sees the lines as one expense (`linesForLaterYear`): copying to a later year, the forecast and a projected dashboard use the latest price that isn't for one month, over all the months the lines cover. A simulation of the same year keeps every line
 
 **expense_custom_splits** — per-member percentage splits for CUSTOM ownership expenses
 - expenseId, userId, pct (must sum to 100%)
@@ -606,6 +610,7 @@ DELETE /households/:id/budget-years/:yearId
 GET    /budget-years/:id/expenses
 POST   /budget-years/:id/expenses
 PUT    /budget-years/:id/expenses/:expenseId
+POST   /budget-years/:id/expenses/:expenseId/price      # { amount, month, oneMonth }: a new price as a new line; returns { id, lineIds }
 PATCH  /budget-years/:id/expenses/bulk
 DELETE /budget-years/:id/expenses/:expenseId
 
@@ -690,7 +695,7 @@ GET    /config
 - `revokeAllSessions` (password change or reset, role change, deactivation) revokes the user's tokens too
 - `/mcp` (`routes/mcp.ts`, tools in `lib/mcpServer.ts`) serves the Model Context Protocol over Streamable HTTP without keeping sessions. In Docker it is `/api/mcp` on the web port; nginx answers 404 under `/.well-known/` so clients looking for OAuth details don't get the app's HTML
 - Tools: `list_households`, `get_dashboard`, `list_expenses`, `list_savings`, `get_my_income`, `get_monthly_obligations`, `list_payments`, `get_forecast`, `compare_budget_years`, `get_month_overview`. Each calls the API's own routes in-process with the caller's token, so it has the same access checks and calculations as the app. A new tool should do the same instead of querying the database
-- A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_bonus`, `prepare_removal`, `save_changes`, `list_recent_changes` and `undo_change`
+- A `WRITE` token also gets `list_categories_and_accounts`, `prepare_expense`, `prepare_price_change`, `prepare_savings`, `prepare_payslip`, `prepare_salary`, `prepare_bonus`, `prepare_job`, `prepare_income_share`, `prepare_payment`, `prepare_removal`, `review_changes`, `save_changes`, `list_recent_changes` and `undo_change`
 
 ### Changes by agents
 
@@ -699,6 +704,7 @@ GET    /config
 - Saving calls the app's own route in-process (`APPLY_ROUTES` in `lib/apiTokens.ts`) with a key that is random per run of the API. The same routes refuse a `WRITE` token that calls them directly, so every change is prepared and logged
 - Saving is refused when the record changed after preparing; undoing when it changed after saving. What the app updates by itself (exchange rates, a net calculated from the tax card) doesn't count as a change
 - Undo moves an added record to the trash, takes a removed one out of it, and writes a changed one's stored fields back. Jobs and income shares have no trash: undoing an added share deletes it, and undoing an added job deletes it together with the trashed pay an agent added to it. That is refused while the job has anything else
+- A new price (`PRICE`) is one change over several lines: before and after hold all of them (`priceSnapshot`). Undo needs every line as it was saved; it restores the first, moves the payments back to it and trashes the added ones
 - A whole month: `get_month_overview` shows what a month has and expects, the agent prepares only the differences, and `review_changes` returns them as one list to confirm. Income of a new job is prepared with the id of the change that adds the job; it can be saved only after that change (`JOB_NOT_SAVED`), which `save_changes` handles by saving those last
 - A payment can be marked only when it's `MANUAL` and not `SKIPPED`, in a budget year whose payments are open. The paid amount is what was due, as in the app
 - Misread figures: a payslip needs its deduction lines, and gross minus the lines, plus any reimbursements in the payment, must be the net within 1. The saved net leaves reimbursements out. Warnings, which never block: gross or net more than 20% from the usual, a factor of 5 or more (decimal separator), AM-bidrag that isn't 8%, a period far from now, a month or date that already has pay, an entry with the same name, a similar bonus

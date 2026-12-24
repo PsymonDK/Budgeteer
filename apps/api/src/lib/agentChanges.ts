@@ -94,6 +94,13 @@ const BonusInput = z.object({
   currencyCode: currencyCode.optional(),
 })
 
+const PriceInput = z.object({
+  id: recordId.describe('The expense line that counts in that month, from list_expenses'),
+  amount: amount.describe(`The new amount per payment. ${AMOUNT_NOTE}`),
+  month: monthNumber.describe('The month whose payment has the new price'),
+  appliesTo: z.enum(['THIS_MONTH_ONLY', 'FROM_THIS_MONTH_ON']).describe('Ask the user, unless they already said it'),
+})
+
 const JobInput = z.object({
   id: recordId.optional().describe('The job to change. Leave out to add a new one. When changing, pass only the fields that change.'),
   name: z.string().trim().min(1).max(200).optional().describe('Job title or another name the user knows it by'),
@@ -120,7 +127,7 @@ const RemovalInput = z.object({
 })
 
 /** What each prepare tool takes. */
-export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, BONUS: BonusInput, JOB: JobInput, INCOME_SHARE: IncomeShareInput, PAYMENT: PaymentInput, REMOVAL: RemovalInput }
+export const CHANGE_INPUTS = { EXPENSE: ExpenseInput, SAVINGS: SavingsInput, PAYSLIP: PayslipInput, SALARY: SalaryInput, BONUS: BonusInput, JOB: JobInput, INCOME_SHARE: IncomeShareInput, PAYMENT: PaymentInput, PRICE: PriceInput, REMOVAL: RemovalInput }
 
 export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   ExpenseInput.extend({ kind: z.literal('EXPENSE') }),
@@ -131,6 +138,7 @@ export const PrepareChangeSchema = z.discriminatedUnion('kind', [
   JobInput.extend({ kind: z.literal('JOB') }),
   IncomeShareInput.extend({ kind: z.literal('INCOME_SHARE') }),
   PaymentInput.extend({ kind: z.literal('PAYMENT') }),
+  PriceInput.extend({ kind: z.literal('PRICE') }),
   RemovalInput.extend({ kind: z.literal('REMOVAL') }),
 ])
 
@@ -162,7 +170,7 @@ const PAY_FIELDS = ['grossAmount', 'netAmount', 'payslipLines', 'pensionEmployer
 
 /** The columns an undo puts back. */
 export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {
-  EXPENSE: [...ENTRY_FIELDS, 'startMonth', 'endMonth'],
+  EXPENSE: [...ENTRY_FIELDS, 'startMonth', 'endMonth', 'priceGroupId', 'isOneMonthPrice'],
   SAVINGS: ENTRY_FIELDS,
   PAYSLIP: ['year', 'month', 'note', ...PAY_FIELDS],
   SALARY: ['effectiveFrom', 'currencyCode', 'rateUsed', ...PAY_FIELDS],
@@ -170,6 +178,7 @@ export const STORED_FIELDS: Record<AgentChangeKind, string[]> = {
   JOB: ['name', 'employer', 'country', 'startDate', 'endDate'],
   INCOME_SHARE: ['householdId', 'budgetYearId', 'allocationPct'],
   PAYMENT: ['type', 'entryLabel', 'month', 'dueAmount', 'status', 'dismissReason', 'actualAmount', 'paidAt'],
+  PRICE: [], // several lines, see priceSnapshot
 }
 
 // Changed by the daily currency update, so a difference isn't someone's edit
@@ -194,6 +203,16 @@ export function snapshot(kind: AgentChangeKind, row: Record<string, unknown>): S
       .sort((a, b) => a.userId.localeCompare(b.userId))
   }
   return out
+}
+
+/** A line of an expense with a changed price. Without an id it isn't saved yet. */
+export interface SnapshotLine { id: string | null; values: Snapshot }
+
+/** What a new price does: the lines of the expense, the changed one first. */
+export function priceSnapshot(lines: SnapshotLine[], change: { month: number; oneMonth: boolean }): Snapshot {
+  const { label, currencyCode } = lines[0].values
+  const monthlyEquivalent = lines.reduce((sum, l) => sum + Number(l.values.monthlyEquivalent), 0).toFixed(2)
+  return { label, currencyCode, monthlyEquivalent, ...change, lines }
 }
 
 const comparable = (field: string, value: unknown) =>
@@ -246,6 +265,16 @@ function deductions(s: Snapshot): string | null {
   return given.map((l) => `${l.label} ${l.amount.toFixed(2)}${l.type === 'benefit_in_kind' ? ' (benefit, not deducted)' : ''}`).join('; ')
 }
 
+/** "270.00 DKK January to November, then 332.00 DKK in December" */
+function prices(s: Snapshot): string {
+  const start = (l: SnapshotLine) => Number(l.values.startMonth ?? 1)
+  return [...(s.lines as SnapshotLine[])].sort((a, b) => start(a) - start(b)).map((l) => {
+    const [from, to] = [start(l), Number(l.values.endMonth ?? 12)]
+    const months = from === 1 && to === 12 ? 'all year' : from === to ? `in ${MONTHS[from - 1]}` : `${MONTHS[from - 1]} to ${MONTHS[to - 1]}`
+    return `${kr(Number(l.values.amount), currencyOf(s))} ${months}`
+  }).join(', then ')
+}
+
 const ENTRY_ROWS: Field[] = [
   { label: 'Name', show: text('label') },
   { label: 'Amount', amountIn: 'own', show: money('amount') },
@@ -295,6 +324,10 @@ const SHOWN: Record<AgentChangeKind, Field[]> = {
     { label: 'Status', show: (s) => PAYMENT_STATUS[String(s.status)] },
     { label: 'Paid amount', amountIn: 'base', show: money('actualAmount') },
   ],
+  PRICE: [
+    { label: 'Price', show: prices },
+    { label: 'Monthly average', amountIn: 'base', show: money('monthlyEquivalent') },
+  ],
 }
 
 const currencyOf = (s: Snapshot | null) => (s?.currencyCode as string | null | undefined) ?? BASE_CURRENCY
@@ -321,6 +354,7 @@ export function changeTitle(kind: AgentChangeKind, s: Snapshot): string {
   if (kind === 'JOB') return String(s.name)
   if (kind === 'INCOME_SHARE') return 'Share of income'
   if (kind === 'PAYMENT') return `${s.entryLabel}, ${MONTHS[Number(s.month) - 1]}`
+  if (kind === 'PRICE') return `${s.label}, new price ${s.oneMonth ? 'in' : 'from'} ${MONTHS[Number(s.month) - 1]}`
   return String(s.label)
 }
 
@@ -403,6 +437,9 @@ export function unusualPayWarning(what: 'Gross' | 'Net', value: number, usual: n
   return shiftWarning(what, value, usual)
     ?? `${what} ${kr(value)} is ${Math.round(Math.abs(difference) * 100)}% ${difference > 0 ? 'higher' : 'lower'} than the usual ${kr(usual)}.`
 }
+
+/** A new price that is far from the current one. */
+export const priceWarning = (price: number, usual: number, currency: string) => shiftWarning('The new price', price, usual, currency)
 
 /** A changed entry whose monthly average moves by a factor that suggests a misread amount. */
 export function entryAmountWarning(before: Snapshot, after: Snapshot): string | null {

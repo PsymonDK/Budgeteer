@@ -46,6 +46,7 @@ npm run test:agents      # agent access end to end, against a running local copy
 - Docker installs sync the schema with `prisma db push`, which skips migration SQL: a migration that moves data out of a column before dropping or changing it must repeat that data step, guarded, in `docker/db-push-prepare.sql`
 - Soft deletes via `isActive`, `endDate`, or `deletedAt` (trash, restorable) — never hard delete user or financial data
 - Expenses, savings, salary records, overrides, bonuses and tax cards use `deletedAt`: the Prisma client in `apps/api/src/lib/prisma.ts` hides trashed rows from reads automatically, but nested includes, `_count` and relation filters must add `notDeleted` explicitly
+- A changed expense price is a new line, by design: the old line ends and the new one starts, linked by `priceGroupId` (`apps/api/src/lib/priceLines.ts`). Code that carries expenses to a later year must use `linesForLaterYear`
 - Retired budget years are read-only — never modify historical data
 
 ## API conventions
