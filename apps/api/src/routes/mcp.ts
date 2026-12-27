@@ -1,7 +1,13 @@
-import { FastifyInstance } from 'fastify'
+import { FastifyInstance, FastifyRequest } from 'fastify'
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { requireApiToken } from '../plugins/authenticate'
 import { createBudgeteerMcpServer, type ApiCall } from '../lib/mcpServer'
+
+/** Where the agent reached the API, for an address it can send a file to. The web container's nginx passes the /api prefix. */
+function apiAddress(request: FastifyRequest): string {
+  const prefix = request.headers['x-forwarded-prefix']
+  return `${request.protocol}://${request.host}${typeof prefix === 'string' && /^(\/[\w-]+)+$/.test(prefix) ? prefix : ''}`
+}
 
 /**
  * /mcp — the Model Context Protocol endpoint for AI agents (Streamable HTTP, no session kept).
@@ -21,7 +27,7 @@ export async function mcpRoutes(fastify: FastifyInstance, { version }: { version
       }
 
       const handler = createMcpHandler(
-        () => createBudgeteerMcpServer({ api, userId: request.user.sub, version, canWrite: request.apiToken!.scope === 'WRITE' }),
+        () => createBudgeteerMcpServer({ api, userId: request.user.sub, version, address: apiAddress(request), canWrite: request.apiToken!.scope === 'WRITE' }),
         { onerror: (err) => request.log.warn({ err }, 'MCP request failed') },
       )
       // Ends an open stream when the client goes away

@@ -72,7 +72,7 @@ The local development API runs on `http://localhost:3001`; the Vite web app runs
 
 - API style is REST over JSON.
 - Validate request bodies with Zod.
-- All routes require authentication except `/auth/login`, `/auth/refresh`, `/auth/logout`, `/health`, `/config`, avatar images (`/uploads/avatars/`) and reminder Mark-as-paid links (`/reminder-actions/:token`, where the token is the permission).
+- All routes require authentication except `/auth/login`, `/auth/refresh`, `/auth/logout`, `/health`, `/config`, avatar images (`/uploads/avatars/`), reminder Mark-as-paid links (`/reminder-actions/:token`) and an agent's receipt upload (`/receipt-uploads/:token`); in the last two the token is the permission.
 - Auth uses short-lived JWT access tokens plus rotated refresh tokens. The refresh token travels only in the httpOnly `budgeteer_refresh` cookie (`REFRESH_COOKIE`/`refreshCookieOptions` in `apps/api/src/lib/sessions.ts`); never return it in a response body. The web client keeps the access token in memory; don't store tokens in `localStorage`.
 - Access tokens (`bgt_…`, `lib/apiTokens.ts`) let scripts and AI agents call `GET` routes as an ordinary member. A new `GET` route that returns secrets or account settings must be added to `SESSION_ONLY_ROUTES`. MCP tools (`lib/mcpServer.ts`) go through the API's own routes, never the database. Tokens with the scope `WRITE` change data only by preparing and then saving an `AgentChange` (`routes/agentChanges.ts`); never open a write route to tokens directly. A new or changed MCP tool gets a test in `scripts/test-agents.mjs`
 - System admin routes are prefixed with `/admin/` or protected with equivalent admin checks in existing route modules.

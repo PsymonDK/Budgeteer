@@ -2,7 +2,7 @@
 // A token acts as its user, but as an ordinary member (never an administrator) and only within
 // its scope. See authenticate() for where they're accepted.
 import crypto from 'crypto'
-import type { ApiTokenScope } from '@prisma/client'
+import type { ApiTokenScope, Prisma } from '@prisma/client'
 import { prisma } from './prisma'
 import { hashToken } from './sessions'
 
@@ -49,6 +49,8 @@ const CHANGE_ROUTES = new Set([
   'POST /users/me/agent-changes',
   'POST /users/me/agent-changes/:changeId/save',
   'POST /users/me/agent-changes/:changeId/undo',
+  // An address for one receipt file, which only becomes a draft
+  'POST /households/:id/receipts/upload-links',
 ])
 
 // Where a prepared change is saved. Closed to the token itself, so nothing skips preparing.
@@ -98,9 +100,14 @@ export function apiTokenDenial(
 }
 
 /** The token's identity, or null when it's unknown, expired or revoked, or its user can't sign in. */
-export async function findApiToken(token: string, now: Date = new Date()): Promise<ApiTokenIdentity | null> {
+export const findApiToken = (token: string, now?: Date) => findUsable({ tokenHash: hashToken(token) }, now)
+
+/** The same for a token that was checked before, by id: it may have been revoked since. */
+export const findApiTokenById = (id: string) => findUsable({ id })
+
+async function findUsable(where: Prisma.ApiTokenWhereUniqueInput, now: Date = new Date()): Promise<ApiTokenIdentity | null> {
   const row = await prisma.apiToken.findUnique({
-    where: { tokenHash: hashToken(token) },
+    where,
     include: { user: { select: { email: true, isActive: true, isProxy: true, mustChangePassword: true } } },
   })
   if (!row || !isUsable(row, now)) return null

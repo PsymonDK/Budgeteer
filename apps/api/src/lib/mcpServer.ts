@@ -97,6 +97,8 @@ When the user gives you a month's payslips and bills, or asks what a month still
 5. A payslip whose tax rate, monthly deduction, pension or fixed deductions differ from the job's tax card in get_my_income may mean that the tax card changed: ask. With taxCard and useAsSalary, prepare_payslip also makes it the tax card and the usual salary from that month on.
 6. Show the list from review_changes in one message, together with: documents that need no change, documents you could not match or read, and what the overview expects but no document covers, such as a job without a payslip or an unpaid bill. Ask once, and save only the numbers the user agrees to.
 
+When the user wants a receipt from a shop added, use add_receipt with its photo or PDF. It becomes a draft that the user reviews in Budgeteer, so don't ask before uploading what they asked you to upload, and don't add it as an expense as well: expenses are the budget, receipts are what was bought.
+
 Rules for figures:
 - Copy amounts from the document. Never estimate, round or fill in a figure that is missing or hard to read: ask the user.
 - When the pay is split into parts, or the employer's pension is printed, pass them. Ask which parts have no pension when the document doesn't show it.
@@ -121,11 +123,13 @@ interface ServerOptions {
   api: ApiCall
   userId: string
   version: string
+  /** Where the agent reaches the API, without a slash at the end */
+  address: string
   /** Whether the token may make changes */
   canWrite: boolean
 }
 
-export function createBudgeteerMcpServer({ api, userId, version, canWrite }: ServerOptions): McpServer {
+export function createBudgeteerMcpServer({ api, userId, version, address, canWrite }: ServerOptions): McpServer {
   const server = new McpServer({ name: 'budgeteer', title: 'Budgeteer', version }, { instructions: instructions(canWrite) })
 
   async function call<T = unknown>(...request: Parameters<ApiCall>): Promise<T> {
@@ -460,6 +464,21 @@ export function createBudgeteerMcpServer({ api, userId, version, canWrite }: Ser
       inputSchema: CHANGE_INPUTS.RESTORE,
       annotations,
     }, async (args) => prepare({ ...args, kind: 'RESTORE' }))
+
+    tool('add_receipt', {
+      title: 'Add a receipt',
+      description: `Adds a shop receipt from a photo or PDF as a draft, which the user reviews and confirms in Budgeteer. Returns an address that takes one file; send it with the command it gives. So you need the file on a computer where you can run a command: a picture that is only in the chat can't be sent. If you can't, tell the user to add it in Budgeteer under Receipts. JPEG, PNG or PDF, at most 10 MB; convert other formats, such as HEIC, first. Call it once for each receipt.`,
+      inputSchema: z.object({ householdId }),
+      annotations,
+    }, async (args) => {
+      const { path, expiresInMinutes } = await call<{ path: string; expiresInMinutes: number }>('POST', `/households/${await resolveHousehold(args.householdId)}/receipts/upload-links`)
+      return {
+        address: `${address}${path}`,
+        command: `curl -F "file=@PATH_TO_THE_FILE" "${address}${path}"`,
+        expiresInMinutes,
+        help: 'In PowerShell use curl.exe. Reading the receipt can take a minute or two. The answer says what was read: tell the user the shop, date and total, how many lines need a look, and that it waits for their review under Receipts. If the address cannot be reached, use the address of this MCP server with /mcp replaced by the last two parts of it.',
+      }
+    })
 
     readTool('review_changes', {
       title: 'Prepared changes as one list',

@@ -3,7 +3,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server'
 import { compact, createBudgeteerMcpServer, type ApiCall } from './mcpServer'
 
 async function send(method: string, params: object, api: ApiCall, canWrite: boolean) {
-  const handler = createMcpHandler(() => createBudgeteerMcpServer({ api, userId: 'me', version: '1', canWrite }))
+  const handler = createMcpHandler(() => createBudgeteerMcpServer({ api, userId: 'me', version: '1', address: 'http://box:7272/api', canWrite }))
   const res = await handler.fetch(new Request('http://x/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -111,6 +111,16 @@ describe('MCP tools that make changes', () => {
     }
     const result = await send('tools/call', { name: 'save_changes', arguments: { changeIds: ['payslip', 'job'] } }, api, true)
     expect(JSON.parse(result.content[0].text)).toEqual([{ saved: true, id: 'job' }, { saved: true, id: 'payslip' }])
+  })
+})
+
+describe('add_receipt', () => {
+  it('gives an address the agent can reach for one file', async () => {
+    const path = '/households/h1/receipts/upload-links'
+    const r = await call('add_receipt', {}, { '/households': [home], [path]: { path: '/receipt-uploads/secret', expiresInMinutes: 10 } }, true)
+    expect(JSON.parse(r.text)).toMatchObject({ address: 'http://box:7272/api/receipt-uploads/secret', expiresInMinutes: 10 })
+    expect(r.requested).toContain(path)
+    expect(await toolNames(false)).not.toContain('add_receipt')
   })
 })
 

@@ -49,7 +49,7 @@ describe('apiTokenDenial', () => {
   })
 
   it('lets a token that may make changes prepare, save and undo', () => {
-    for (const route of ['/users/me/agent-changes', '/users/me/agent-changes/:changeId/save', '/users/me/agent-changes/:changeId/undo']) {
+    for (const route of ['/users/me/agent-changes', '/users/me/agent-changes/:changeId/save', '/users/me/agent-changes/:changeId/undo', '/households/:id/receipts/upload-links']) {
       expect(denial('POST', route, 'WRITE')).toBeNull()
     }
   })
