@@ -1,6 +1,6 @@
 {
   "name": "@budgeteer/api",
-  "version": "0.68.0",
+  "version": "0.68.1",
   "private": true,
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
