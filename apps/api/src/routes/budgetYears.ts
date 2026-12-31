@@ -135,6 +135,8 @@ async function copyBudgetYearContent(
         endMonth: e.endMonth,
         priceGroupId: toLaterYear ? null : e.priceGroupId,
         isOneMonthPrice: !toLaterYear && e.isOneMonthPrice,
+        // A copy of the same year counts its costs from the same month (see lib/setAsidePlan.ts)
+        ...(!toLaterYear && { createdAt: e.createdAt }),
         dueDay: e.dueDay,
         paymentMethod: e.paymentMethod,
         notes: e.notes,

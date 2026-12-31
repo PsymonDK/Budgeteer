@@ -58,8 +58,9 @@ export function calcMonthlyWhenActive(expense: {
 }
 
 /**
- * What a forward-looking household sets aside for one expense in `currentMonth`: its cost over
- * the rest of the year, spread evenly over the months left.
+ * What a Forward-looking household set aside for one expense in `currentMonth` up to 0.68.0: its cost
+ * over the rest of the year spread over the months left, without what was already set aside. Only
+ * used to work out what those months set aside; see setAsidePlan.ts for how it works now.
  */
 export function calcForwardShare(
   e: { monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null },
@@ -71,19 +72,6 @@ export function calcForwardShare(
   if (remainingMonths <= 0 || start > end) return new Decimal(0) // the year or the expense has ended
   const monthlyWhenActive = new Decimal(e.monthlyEquivalent.toString()).mul(12).div(activeMonthCount(e.startMonth, e.endMonth))
   return monthlyWhenActive.mul(end - start + 1).div(remainingMonths)
-}
-
-/**
- * Calculates the recommended transfer amount for remaining months of the year.
- * Only counts expenses that are still active in currentMonth or later.
- * No deficit carry-over from past months — purely forward-looking.
- * Formula: sum(monthlyWhenActive × activeRemainingMonths) / (13 - currentMonth)
- */
-export function calcForwardMonthlyNeed(
-  expenses: { monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null }[],
-  currentMonth: number, // 1-12
-): Decimal {
-  return expenses.reduce((sum, e) => sum.add(calcForwardShare(e, currentMonth)), new Decimal(0))
 }
 
 /**

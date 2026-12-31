@@ -197,6 +197,10 @@ budgeteer/
 **expense_custom_splits** — per-member percentage splits for CUSTOM ownership expenses
 - expenseId, userId, pct (must sum to 100%)
 
+**expense_set_asides** (`ExpenseSetAside`) — what the monthly transfer sets aside for an expense, per month of its budget year
+- expenseId, month, amount; primary key (expenseId, month)
+- Rewritten on every transfer calculation for the months whose transfer is still open; months that have passed or are paid are history. Kept in every budget model, so a household that switches to FORWARD_LOOKING starts from what it has set aside. `startSetAsideHistory` fills it in once for running budgets from 0.68.0 or older
+
 **expense_occurrences** — individual occurrence tracking for a recurring expense
 - expenseId, year, month, scheduledAmount, carriedAmount, status (`PENDING` | `PAID` | `SKIPPED` | `DISMISSED`), dismissReason (`PAID_ELSEWHERE` | `SKIPPED`, nullable)
 - paidAt (nullable), actualAmount (nullable), note (nullable)
@@ -249,7 +253,7 @@ budgeteer/
 - budgetYearId, year, month, calculatedAmount, actualAmount (nullable), status (`PENDING` | `PAID` | `ADJUSTED`)
 - calculatedAt, paidAt (nullable), automationRunId (nullable)
 - One record per budget year per month; recalculated (awaited) when income, expenses, savings or FX rates change
-- The amount covers expenses and savings in every budget model, so the members' shares (`/transfers/breakdown`, `memberSplits`) add up to it. AVERAGE: the sum of `monthlyEquivalent`. FORWARD_LOOKING: the remaining expense need spread over the remaining months, plus monthly savings
+- The amount covers expenses and savings in every budget model, so the members' shares (`/transfers/breakdown`, `memberSplits`) add up to it. AVERAGE: the sum of `monthlyEquivalent`. FORWARD_LOOKING: monthly savings plus the plan in `lib/setAsidePlan.ts`: for each expense, what it costs from the month it was added (`createdAt`) minus what was already set aside for it, spread evenly over the months whose transfer is still open. The year's transfers add up to the cost. Lines with the same `priceGroupId` share what was set aside; more than an expense costs is not taken from other expenses. What was set aside is the planned amount, also when another amount was paid
 - Months that have passed keep their planned amount in every model (`planTransfers`); the breakdown (`lib/transferBreakdown.ts`) always gives the full current amounts per account and member; only `transferShare`, a member's part of the transfer the dashboard shows (this month's when AUTOMATIC, else the next unpaid one), follows the planned amount of a paid or past transfer
 - PAY_NO_PAY: a month's amount is everything due that month (scheduled + carried) across PENDING and PAID occurrences, so paying items doesn't shrink it; entries with nothing due that month count as zero in the shares (`loadMonthObligations`)
 - AUTOMATIC transfers (a standing order) are marked PAID at `calculatedAmount` once their due day comes (`runTransferAutoPay`, planned by `planTransferAutoPay`): daily, at startup, and when a household switches to automatic or changes the due day, catching up on earlier PENDING months. MANUAL transfers are listed on the to-pay list (this month's, plus unpaid earlier months) and ticked off with mark-paid / mark-pending
@@ -482,7 +486,7 @@ Any two budget years (including simulations) within a household can be compared 
 `GET /households/:id/forecast` works out a calendar year month by month: the current year from this month on, or a whole later year (`lib/forecast.ts`, pure; `lib/forecastData.ts` loads the data). Nothing is stored.
 
 - **Income**: each month uses the salary record or override that applies in it, so shares move from the month a raise, job change or planned payslip takes effect. Budget-included bonuses dated in the year count as amount ÷ 12, as on the dashboard. Only current members count
-- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. Each month shows what Monthly obligations will when that month comes: AVERAGE households set aside `monthlyEquivalent` every month; FORWARD_LOOKING ones what is left of the year's cost spread over the months left (`calcForwardShare`, also used by the transfer); PAY_NO_PAY ones pay part-year expenses in their active months, and for the running budget the month's occurrences with what is carried over so far
+- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. Each month shows what Monthly obligations will when that month comes: AVERAGE households set aside `monthlyEquivalent` every month; FORWARD_LOOKING ones follow the running budget's stored plan (`ExpenseSetAside`), and for other years the same average; PAY_NO_PAY ones pay part-year expenses in their active months, and for the running budget the month's occurrences with what is carried over so far
 - **Members' transfers** per account come from `buildTransferBreakdown`, the same as `/transfers/breakdown`, so a member's `totalOwed` is the sum of their account lines. `payChange` compares it with the month before
 - **`expenseChanges`** (`lib/expenseChanges.ts`) lists every month an expense starts, ends or changes price: a line that ends the month before another starts is the same expense when they share a `priceGroupId`, or a name and category for lines split by hand
 - **`GET /households/:id/next-change`** gives the first month after this one, this year or next, with an income or expense change; the dashboard links it to `/forecast?year=&month=`, which opens that month

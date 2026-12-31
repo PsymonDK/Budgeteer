@@ -1,10 +1,9 @@
 import { Decimal } from '@prisma/client/runtime/client'
 import { prisma, notDeleted } from './prisma'
-import { Frequency } from '@prisma/client'
-import { calcForwardMonthlyNeed, calcForwardShare, calcOccurrenceScheduledAmount, expenseMonthSchedule } from './calculations'
+import { BudgetModelType, Frequency } from '@prisma/client'
+import { calcOccurrenceScheduledAmount, expenseMonthSchedule } from './calculations'
 import { dueAmount } from './occurrences'
-
-type ScheduleSource = { id: string; monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null }
+import { assumeSetAside, plainSetAside, planForwardLooking, type MonthAmounts, type PlannedExpense } from './setAsidePlan'
 
 /**
  * The month (1-12) the budget year is "in" relative to today. Past years are fully
@@ -18,7 +17,21 @@ export function effectiveCurrentMonth(budgetYear: number, now: Date = new Date()
   return now.getMonth() + 1
 }
 
-export async function recalculateTransfer(budgetYearId: string): Promise<void> {
+const running = new Map<string, Promise<void>>()
+
+/**
+ * Works out a running budget's transfers again. One at a time per budget, in the order they were
+ * asked for, so that of two quick changes the last one decides what is stored.
+ */
+export function recalculateTransfer(budgetYearId: string): Promise<void> {
+  const next = (running.get(budgetYearId) ?? Promise.resolve()).catch(() => {}).then(() => recalculate(budgetYearId))
+  running.set(budgetYearId, next)
+  const forget = () => { if (running.get(budgetYearId) === next) running.delete(budgetYearId) }
+  next.then(forget, forget)
+  return next
+}
+
+async function recalculate(budgetYearId: string): Promise<void> {
   const budgetYear = await prisma.budgetYear.findUnique({
     where: { id: budgetYearId },
     include: { household: { select: { budgetModel: true } } },
@@ -32,13 +45,18 @@ export async function recalculateTransfer(budgetYearId: string): Promise<void> {
   const [expenses, savings] = await Promise.all([
     prisma.expense.findMany({
       where: { budgetYearId },
-      select: { id: true, monthlyEquivalent: true, startMonth: true, endMonth: true },
+      select: {
+        id: true, createdAt: true, priceGroupId: true, frequency: true, amount: true, rateUsed: true,
+        monthlyEquivalent: true, startMonth: true, endMonth: true,
+      },
     }),
     prisma.savingsEntry.findMany({ where: { budgetYearId }, select: { monthlyEquivalent: true } }),
   ])
 
   const existingTransfers = await prisma.budgetTransfer.findMany({ where: { budgetYearId } })
   const byMonth = new Map(existingTransfers.map((t) => [t.month, t]))
+
+  const setAside = await saveSetAside({ id: budgetYearId, year, budgetModel }, expenses, existingTransfers, currentMonth)
 
   if (budgetModel === 'PAY_NO_PAY') {
     await recalculatePayNoPay(budgetYearId, year, currentMonth, byMonth)
@@ -52,17 +70,14 @@ export async function recalculateTransfer(budgetYearId: string): Promise<void> {
   const perMonth = total(expenses).add(savingsPerMonth)
 
   if (budgetModel === 'FORWARD_LOOKING') {
-    await recalculateForwardLooking(budgetYearId, year, currentMonth, expenses, byMonth, perMonth, savingsPerMonth)
+    // Savings are the same every month, so only expenses need the forward calculation
+    const inMonth = (m: number) => expenses.reduce((sum, e) => sum.add(setAside.get(e.id)?.get(m) ?? 0), savingsPerMonth)
+    await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, (m) => (m < currentMonth ? perMonth : inMonth(m))))
     await syncOccurrences(budgetYearId, year, currentMonth, 'MANUAL_ONLY')
     return
   }
 
-  // AVERAGE: equal split across all 12 months, clear any stale forwardMonthlyEquivalent values
-  await prisma.expense.updateMany({
-    where: { budgetYearId, NOT: { forwardMonthlyEquivalent: null } },
-    data: { forwardMonthlyEquivalent: null },
-  })
-
+  // AVERAGE: equal split across all 12 months
   await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, () => perMonth))
 
   await syncOccurrences(budgetYearId, year, currentMonth, 'MANUAL_ONLY')
@@ -97,27 +112,82 @@ async function saveTransfers(budgetYearId: string, year: number, plan: { month: 
   }
 }
 
-async function recalculateForwardLooking(
-  budgetYearId: string,
-  year: number,
+/**
+ * Plans what is set aside for each expense in every month whose transfer is still open, and
+ * stores it. Months that have passed or are settled keep what was set aside then; what isn't
+ * stored for them is assumed (`assumeSetAside`). Every model is stored, so a household that switches
+ * to Forward-looking starts from what it has really set aside. Returns all months per expense.
+ */
+async function saveSetAside(
+  budget: { id: string; year: number; budgetModel: BudgetModelType },
+  expenses: PlannedExpense[],
+  transfers: { month: number; status: string; paidAt: Date | null }[],
   currentMonth: number,
-  expenses: ScheduleSource[],
-  byMonth: Map<number, { status: string }>,
-  perMonth: Decimal,
-  savingsPerMonth: Decimal,
-): Promise<void> {
-  // Savings are the same every month, so only expenses need the forward calculation
-  const forwardAmount = calcForwardMonthlyNeed(expenses, currentMonth).add(savingsPerMonth)
+): Promise<Map<string, MonthAmounts>> {
+  const { id: budgetYearId, year, budgetModel: model } = budget
+  const paidAt = new Map(transfers.filter((t) => t.status !== 'PENDING').map((t) => [t.month, t.paidAt]))
+  const allMonths = Array.from({ length: 12 }, (_, i) => i + 1)
+  const isOpen = (m: number) => m >= currentMonth && !paidAt.has(m)
+  const openMonths = allMonths.filter(isOpen)
 
-  // Write each expense's per-active-month share of the forward need to forwardMonthlyEquivalent.
-  await Promise.all(
-    expenses.map((e) => prisma.expense.update({
-      where: { id: e.id },
-      data: { forwardMonthlyEquivalent: calcForwardShare(e, currentMonth) },
-    })),
-  )
+  const stored = await prisma.expenseSetAside.findMany({ where: { expense: { budgetYearId, ...notDeleted } } })
+  const isFirstTime = stored.length === 0
+  const settled = new Map<string, MonthAmounts>(expenses.map((e) => [e.id, new Map()]))
+  const isStored = new Set(stored.map((r) => r.expenseId))
+  for (const r of stored) if (!isOpen(r.month)) settled.get(r.expenseId)?.set(r.month, new Decimal(r.amount.toString()))
 
-  await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, (m) => (m < currentMonth ? perMonth : forwardAmount)))
+  const assumed: { expenseId: string; month: number; amount: Decimal }[] = []
+  for (const e of expenses.filter((x) => !isStored.has(x.id))) {
+    // Nothing was set aside in a month whose transfer was paid before the expense was added
+    const months = allMonths.filter((m) => !isOpen(m) && !(paidAt.get(m) && paidAt.get(m)! < e.createdAt))
+    const amounts = assumeSetAside(e, months, { model, currentMonth, year, hadTransfers: isFirstTime && transfers.length > 0 })
+    settled.set(e.id, amounts)
+    for (const [month, amount] of amounts) assumed.push({ expenseId: e.id, month, amount })
+  }
+
+  const plan = model === 'FORWARD_LOOKING'
+    ? planForwardLooking(expenses, settled, openMonths, year)
+    : new Map(expenses.map((e) => [e.id, new Map(openMonths.map((m) => [m, plainSetAside(e, model, m)]))]))
+  const planned = [...plan].flatMap(([expenseId, months]) => [...months].map(([month, amount]) => ({ expenseId, month, amount })))
+
+  // The amount shown on the dashboard: the next open month's, or once all are settled the current one's
+  const shownMonth = openMonths[0] ?? Math.min(currentMonth, 12)
+  const shown = (id: string) => plan.get(id)?.get(shownMonth) ?? settled.get(id)?.get(shownMonth) ?? new Decimal(0)
+
+  await prisma.$transaction([
+    // Trashed expenses too: when restored, the months they spent in the trash set nothing aside
+    prisma.expenseSetAside.deleteMany({ where: { expense: { budgetYearId }, month: { in: openMonths } } }),
+    // skipDuplicates: with a second replica, both may create the same rows
+    prisma.expenseSetAside.createMany({ data: [...assumed, ...planned], skipDuplicates: true }),
+  ])
+  await Promise.all(model === 'FORWARD_LOOKING'
+    ? expenses.map((e) => prisma.expense.update({ where: { id: e.id }, data: { forwardMonthlyEquivalent: shown(e.id) } }))
+    : [prisma.expense.updateMany({ where: { budgetYearId, NOT: { forwardMonthlyEquivalent: null } }, data: { forwardMonthlyEquivalent: null } })])
+
+  return new Map(expenses.map((e) => [e.id, new Map([...settled.get(e.id)!, ...plan.get(e.id)!])]))
+}
+
+/**
+ * Up to 0.68.0 what was set aside per expense wasn't stored. Works it out for running budgets that
+ * have none, so transfers are right from the first start. Runs at startup; does nothing after that.
+ */
+export async function startSetAsideHistory(): Promise<number> {
+  const budgets = await prisma.budgetYear.findMany({
+    where: {
+      status: 'ACTIVE',
+      AND: [{ expenses: { some: notDeleted } }, { expenses: { none: { ...notDeleted, setAside: { some: {} } } } }],
+    },
+    select: { id: true },
+  })
+  for (const { id } of budgets) await recalculateTransfer(id)
+  return budgets.length
+}
+
+/** What is planned per expense and month in a Forward-looking budget. */
+export async function loadSetAside(budgetYearId: string): Promise<(expenseId: string, month: number) => Decimal | undefined> {
+  const rows = await prisma.expenseSetAside.findMany({ where: { expense: { budgetYearId, ...notDeleted } } })
+  const byKey = new Map(rows.map((r) => [`${r.expenseId}:${r.month}`, r.amount]))
+  return (expenseId, month) => byKey.get(`${expenseId}:${month}`)
 }
 
 // ── Occurrences ──────────────────────────────────────────────────────────────

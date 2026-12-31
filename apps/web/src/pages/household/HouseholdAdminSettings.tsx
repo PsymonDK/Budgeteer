@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 
 const BUDGET_MODEL_OPTIONS: { value: BudgetModel; label: string; description: string }[] = [
   { value: 'AVERAGE', label: 'Average', description: '1/12 of annual expenses each month. Simple and predictable.' },
-  { value: 'FORWARD_LOOKING', label: 'Forward-looking', description: 'Recalculates each month based on what\'s left to cover for the rest of the year.' },
+  { value: 'FORWARD_LOOKING', label: 'Forward-looking', description: 'Spreads what the year still costs, minus what is already set aside, evenly over the months left.' },
   { value: 'PAY_NO_PAY', label: 'Pay / No pay', description: 'Track each expense individually. Unpaid amounts roll over to the next month.' },
 ]
 

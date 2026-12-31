@@ -6,7 +6,7 @@ import type { Forecast, ForecastMonth } from './types'
 
 const MODEL_NOTE: Record<Forecast['budgetModel'], string | null> = {
   AVERAGE: 'This household sets aside the same yearly average every month, so a changed expense does not move the transfers from one month to the next.',
-  FORWARD_LOOKING: "This household spreads the rest of the year's costs over the months left, so transfers also move before an expense changes.",
+  FORWARD_LOOKING: "This household spreads the year's costs evenly over the months left, so a change you have planned is already part of every month's transfer.",
   PAY_NO_PAY: null,
 }
 
