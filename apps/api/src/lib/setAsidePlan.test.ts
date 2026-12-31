@@ -81,7 +81,7 @@ describe('assumeSetAside', () => {
   const list = (m: MonthAmounts) => [...m].map(([month, a]) => [month, a.toNumber()])
   const base = { currentMonth: 4, year: YEAR, hadTransfers: true }
 
-  it('takes over what a forward-looking month was before 0.69.0', () => {
+  it('takes over what a forward-looking month was up to 0.68.0', () => {
     expect(list(assumeSetAside(expense(100, 3, null), [1, 2, 3], { ...base, model: 'FORWARD_LOOKING' }))).toEqual([[1, 83.33], [2, 90.91], [3, 100]])
   })
 

@@ -168,7 +168,7 @@ async function saveSetAside(
 }
 
 /**
- * Before 0.69.0 what was set aside per expense wasn't stored. Works it out for running budgets that
+ * Up to 0.68.0 what was set aside per expense wasn't stored. Works it out for running budgets that
  * have none, so transfers are right from the first start. Runs at startup; does nothing after that.
  */
 export async function startSetAsideHistory(): Promise<number> {

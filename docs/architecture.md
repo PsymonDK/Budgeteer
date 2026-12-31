@@ -199,7 +199,7 @@ budgeteer/
 
 **expense_set_asides** (`ExpenseSetAside`) — what the monthly transfer sets aside for an expense, per month of its budget year
 - expenseId, month, amount; primary key (expenseId, month)
-- Rewritten on every transfer calculation for the months whose transfer is still open; months that have passed or are paid are history. Kept in every budget model, so a household that switches to FORWARD_LOOKING starts from what it has set aside. `startSetAsideHistory` fills it in once for running budgets from before 0.69.0
+- Rewritten on every transfer calculation for the months whose transfer is still open; months that have passed or are paid are history. Kept in every budget model, so a household that switches to FORWARD_LOOKING starts from what it has set aside. `startSetAsideHistory` fills it in once for running budgets from 0.68.0 or older
 
 **expense_occurrences** — individual occurrence tracking for a recurring expense
 - expenseId, year, month, scheduledAmount, carriedAmount, status (`PENDING` | `PAID` | `SKIPPED` | `DISMISSED`), dismissReason (`PAID_ELSEWHERE` | `SKIPPED`, nullable)
