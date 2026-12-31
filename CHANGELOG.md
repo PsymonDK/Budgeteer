@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-31 — Look into the coming months
+
 ### Added
 - **Open a month in the forecast (#350)** — click a month on the **Forecast** page to see what changes since the month before, what each member transfers to which account, and income and expenses by category. It is for looking ahead only; nothing can be marked as paid there. A dot marks the months in which something changes.
 - **Forecast for the rest of this year (#350)** — the forecast now also covers the current year, from this month on.
