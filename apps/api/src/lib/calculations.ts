@@ -58,6 +58,22 @@ export function calcMonthlyWhenActive(expense: {
 }
 
 /**
+ * What a forward-looking household sets aside for one expense in `currentMonth`: its cost over
+ * the rest of the year, spread evenly over the months left.
+ */
+export function calcForwardShare(
+  e: { monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null },
+  currentMonth: number, // 1-12
+): Decimal {
+  const remainingMonths = 13 - currentMonth
+  const start = Math.max(e.startMonth ?? 1, currentMonth)
+  const end = e.endMonth ?? 12
+  if (remainingMonths <= 0 || start > end) return new Decimal(0) // the year or the expense has ended
+  const monthlyWhenActive = new Decimal(e.monthlyEquivalent.toString()).mul(12).div(activeMonthCount(e.startMonth, e.endMonth))
+  return monthlyWhenActive.mul(end - start + 1).div(remainingMonths)
+}
+
+/**
  * Calculates the recommended transfer amount for remaining months of the year.
  * Only counts expenses that are still active in currentMonth or later.
  * No deficit carry-over from past months — purely forward-looking.
@@ -67,20 +83,7 @@ export function calcForwardMonthlyNeed(
   expenses: { monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null }[],
   currentMonth: number, // 1-12
 ): Decimal {
-  const remainingMonths = new Decimal(13 - currentMonth)
-  if (remainingMonths.lte(0)) return new Decimal(0)
-
-  const remainingNeed = expenses.reduce((sum, e) => {
-    const start = Math.max(e.startMonth ?? 1, currentMonth)
-    const end = e.endMonth ?? 12
-    if (start > end) return sum // expense already ended — no cost remaining
-    const activeRemaining = end - start + 1
-    const totalMonths = activeMonthCount(e.startMonth, e.endMonth)
-    const monthlyWhenActive = new Decimal(e.monthlyEquivalent.toString()).mul(12).div(totalMonths)
-    return sum.add(monthlyWhenActive.mul(activeRemaining))
-  }, new Decimal(0))
-
-  return remainingNeed.div(remainingMonths)
+  return expenses.reduce((sum, e) => sum.add(calcForwardShare(e, currentMonth)), new Decimal(0))
 }
 
 /**

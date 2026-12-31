@@ -266,10 +266,10 @@ export function createBudgeteerMcpServer({ api, userId, version, address, canWri
 
   readTool('get_forecast', {
     title: 'Forecast',
-    description: "A coming year month by month, with the income that applies in each month: each member's share, what they pay and have left, and the household's surplus.",
+    description: "The rest of the current year, or a coming year, month by month: each member's share, what they pay and to which account, what they have left, expenses by category, the household's surplus, and the income and expense changes that move them.",
     inputSchema: z.object({
       householdId,
-      year: year.describe('A year after the current one'),
+      year: year.describe('The current year or a later one'),
       basisId: z.string().optional().describe("Budget year or simulation to project. Default: the year's own budget, else the current one"),
     }),
   }, async (args) => read(`/households/${await resolveHousehold(args.householdId)}/forecast${query({ year: args.year, basisId: args.basisId })}`))

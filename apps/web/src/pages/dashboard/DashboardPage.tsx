@@ -25,6 +25,7 @@ import type { DashboardSummary, SavingsHistoryRow } from './types'
 import type { ReceiptSummaryPeriod } from '../../api/types'
 import { Page } from '../../components/Page'
 import { Widget, WidgetGrid } from '../../components/WidgetGrid'
+import { NextChangeLink } from './NextChangeLink'
 import { YearNote, YearPicker, type YearPick } from './YearPicker'
 import { CalendarPlus, TriangleAlert, X } from 'lucide-react'
 
@@ -225,6 +226,7 @@ export function DashboardPage() {
       <p className="text-gray-400 text-sm mb-6">Dashboard</p>
 
       {summary?.budgetYear && <YearNote householdId={householdId} year={summary.budgetYear} basedOn={basedOn} allocationsFrom={summary.allocationsFrom} />}
+      {isRunning && <NextChangeLink householdId={householdId} />}
 
       {/* DASH-003: Warning banners */}
       {visibleWarnings.length > 0 && (

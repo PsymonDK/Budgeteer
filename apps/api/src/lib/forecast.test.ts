@@ -5,7 +5,7 @@ vi.mock('./prisma', () => ({ prisma: {}, notDeleted: { deletedAt: null }, includ
 
 import {
   buildForecast, findUnallocatedJobs, pickAllocationYear, pickForecastBasis,
-  type ForecastEntry, type ForecastInput, type ForecastJob,
+  type ForecastExpense, type ForecastInput, type ForecastJob,
 } from './forecast'
 
 const d = (v: number | string) => new Decimal(v)
@@ -27,8 +27,12 @@ function job(id: string, salaries: [string, number, number][], extra: Partial<Fo
   }
 }
 
-const shared = (monthly: number, extra: Partial<ForecastEntry> = {}): ForecastEntry =>
-  ({ monthlyEquivalent: d(monthly), ownership: 'SHARED', ownedByUserId: null, customSplits: [], ...extra })
+const shared = (monthly: number, extra: Partial<ForecastExpense> = {}): ForecastExpense =>
+  ({
+    id: 'e', label: 'Rent', monthlyEquivalent: d(monthly), amount: d(monthly), frequency: 'MONTHLY', rateUsed: null, startMonth: null, endMonth: null,
+    priceGroupId: null, isOneMonthPrice: false, categoryId: 'c', category: { id: 'c', name: 'Housing', icon: null }, account: null,
+    ownership: 'SHARED', ownedByUserId: null, customSplits: [], ...extra,
+  })
 
 function forecast(jobs: { userId: string; job: ForecastJob; pct?: number }[], extra: Partial<ForecastInput> = {}) {
   return buildForecast({
@@ -112,12 +116,57 @@ describe('buildForecast', () => {
   it('charges part-year expenses in their months for Pay/No-pay, and averages them otherwise', () => {
     const jobs = [{ userId: 'a', job: job('a', [['2020-01-01', 1000, 700]]) }, b]
     // 600 a month from January to June, stored as a yearly average of 300
-    const expenses = [shared(300, { startMonth: 1, endMonth: 6 })]
+    const expenses = [shared(300, { amount: d(600), startMonth: 1, endMonth: 6 })]
     const payNoPay = forecast(jobs, { expenses, budgetModel: 'PAY_NO_PAY' })
     expect(payNoPay.months.map((m) => m.expenses)).toEqual([...Array(6).fill('600.00'), ...Array(6).fill('0.00')])
     const average = forecast(jobs, { expenses })
     expect(average.months.every((m) => m.expenses === '300.00')).toBe(true)
     expect(average.summary.expenses.year).toBe(payNoPay.summary.expenses.year)
+  })
+
+  it('spreads what is left of the year over the months left for a forward-looking household', () => {
+    // 600 a month from January to June: July on has nothing left to set aside
+    const expenses = [shared(300, { amount: d(600), startMonth: 1, endMonth: 6 }), shared(100)]
+    const f = forecast([b], { expenses, savings: [shared(50)], budgetModel: 'FORWARD_LOOKING' })
+    expect(f.months.map((m) => m.expenses).slice(0, 7)).toEqual(['400.00', '372.73', '340.00', '300.00', '250.00', '185.71', '100.00'])
+    expect(f.months.every((m) => m.savings === '50.00')).toBe(true)
+  })
+
+  it('uses the amounts already due for Pay/No-pay, with what was carried over', () => {
+    const f = forecast([b], {
+      budgetModel: 'PAY_NO_PAY',
+      firstMonth: 11,
+      obligations: (month) => () => (month === 11 ? { scheduledAmount: d(1000), carriedAmount: d(200) } : undefined),
+    })
+    expect(f.months.map((m) => [m.month, m.expenses])).toEqual([[11, '1200.00'], [12, '1000.00']])
+  })
+
+  it('covers only the months from the first one, and leaves out changes before it', () => {
+    const f = forecast([{ userId: 'a', job: job('a', [['2020-01-01', 1000, 700], ['2027-04-01', 3000, 2000], ['2027-11-01', 1000, 700]]) }, b], { firstMonth: 10 })
+    expect(f.months.map((m) => m.month)).toEqual([10, 11, 12])
+    expect(f.changes.map((c) => c.month)).toEqual([11])
+    expect(f.summary.expenses).toEqual({ year: '3000.00', monthlyAverage: '1000.00' })
+    expect(member(f, 10 - 9, 'a').payChange).toBeNull()
+    expect(member(f, 11 - 9, 'a').payChange).toBe('-250.00')
+    expect(member(f, 11 - 9, 'b').payChange).toBe('250.00')
+  })
+
+  it('splits what each member pays by account, and the expenses by category', () => {
+    const account = (id: string) => ({ id, name: id, type: 'BUDGET' })
+    const f = forecast([b, { userId: 'a', job: job('a', [['2020-01-01', 3000, 2000]]) }], {
+      expenses: [
+        shared(1000, { account: account('Budget') }),
+        shared(200, { account: account('Own'), ownership: 'INDIVIDUAL', ownedByUserId: 'b', category: { id: 'x', name: 'Fun', icon: null } }),
+      ],
+      savings: [shared(400)],
+    })
+    expect(member(f, 1, 'b').transfers).toEqual([
+      { accountId: 'Budget', accountName: 'Budget', monthlyAmount: '250.00' },
+      { accountId: 'Own', accountName: 'Own', monthlyAmount: '200.00' },
+      { accountId: null, accountName: 'Untagged', monthlyAmount: '100.00' },
+    ])
+    expect(member(f, 1, 'b').totalOwed).toBe('550.00')
+    expect(f.months[0].byCategory.map((c) => [c.categoryName, c.amount])).toEqual([['Housing', '1000.00'], ['Fun', '200.00']])
   })
 
   it('ignores the income of people who have left the household', () => {

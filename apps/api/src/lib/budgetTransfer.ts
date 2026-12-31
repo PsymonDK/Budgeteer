@@ -1,7 +1,7 @@
 import { Decimal } from '@prisma/client/runtime/client'
 import { prisma, notDeleted } from './prisma'
 import { Frequency } from '@prisma/client'
-import { calcForwardMonthlyNeed, calcOccurrenceScheduledAmount, activeMonthCount, expenseMonthSchedule } from './calculations'
+import { calcForwardMonthlyNeed, calcForwardShare, calcOccurrenceScheduledAmount, expenseMonthSchedule } from './calculations'
 import { dueAmount } from './occurrences'
 
 type ScheduleSource = { id: string; monthlyEquivalent: Decimal; startMonth: number | null; endMonth: number | null }
@@ -108,29 +108,13 @@ async function recalculateForwardLooking(
 ): Promise<void> {
   // Savings are the same every month, so only expenses need the forward calculation
   const forwardAmount = calcForwardMonthlyNeed(expenses, currentMonth).add(savingsPerMonth)
-  const remainingMonths = 13 - currentMonth
 
   // Write each expense's per-active-month share of the forward need to forwardMonthlyEquivalent.
-  // Uses the same per-expense decomposition as calcForwardMonthlyNeed so that SUM equals the expense part of forwardAmount.
   await Promise.all(
-    expenses.map((e) => {
-      let fwd: Decimal
-      if (remainingMonths <= 0) {
-        fwd = new Decimal(0)
-      } else {
-        const start = Math.max(e.startMonth ?? 1, currentMonth)
-        const end = e.endMonth ?? 12
-        if (start > end) {
-          fwd = new Decimal(0) // expense ended before current month
-        } else {
-          const activeRemaining = end - start + 1
-          const totalMonths = activeMonthCount(e.startMonth, e.endMonth)
-          const monthlyWhenActive = new Decimal(e.monthlyEquivalent.toString()).mul(12).div(totalMonths)
-          fwd = monthlyWhenActive.mul(activeRemaining).div(remainingMonths)
-        }
-      }
-      return prisma.expense.update({ where: { id: e.id }, data: { forwardMonthlyEquivalent: fwd } })
-    }),
+    expenses.map((e) => prisma.expense.update({
+      where: { id: e.id },
+      data: { forwardMonthlyEquivalent: calcForwardShare(e, currentMonth) },
+    })),
   )
 
   await saveTransfers(budgetYearId, year, planTransfers(byMonth, currentMonth, (m) => (m < currentMonth ? perMonth : forwardAmount)))
@@ -225,6 +209,7 @@ async function recalculatePayNoPay(
 }
 
 export type MonthObligation = { scheduledAmount: Decimal; carriedAmount: Decimal }
+export type ObligationLookup = (kind: 'expense' | 'savings', entryId: string) => MonthObligation | undefined
 
 /**
  * What each entry owes in a Pay/No-pay month, matching that month's transfer: paid or not,
@@ -235,8 +220,13 @@ export async function loadMonthObligations(
   budgetYearId: string,
   year: number,
   month: number,
-): Promise<(kind: 'expense' | 'savings', entryId: string) => MonthObligation | undefined> {
-  const select = { scheduledAmount: true, carriedAmount: true, status: true }
+): Promise<ObligationLookup> {
+  return (await loadYearObligations(budgetYearId, year, month))(month)
+}
+
+/** The same for every month of the year, or only for `month`. */
+export async function loadYearObligations(budgetYearId: string, year: number, month?: number): Promise<(month: number) => ObligationLookup> {
+  const select = { month: true, scheduledAmount: true, carriedAmount: true, status: true }
   const [expenseOccs, savingsOccs] = await Promise.all([
     prisma.expenseOccurrence.findMany({
       where: { expense: { budgetYearId, ...notDeleted }, year, month }, select: { ...select, expenseId: true },
@@ -245,15 +235,16 @@ export async function loadMonthObligations(
       where: { savingsEntry: { budgetYearId, ...notDeleted }, year, month }, select: { ...select, savingsEntryId: true },
     }),
   ])
-  return monthObligations([
+  const rows = [
     ...expenseOccs.map((o) => ({ ...o, kind: 'expense' as const, entryId: o.expenseId })),
     ...savingsOccs.map((o) => ({ ...o, kind: 'savings' as const, entryId: o.savingsEntryId })),
-  ])
+  ]
+  return (m) => monthObligations(rows.filter((r) => r.month === m))
 }
 
 export function monthObligations(
   rows: (MonthObligation & { kind: 'expense' | 'savings'; entryId: string; status: string })[],
-): (kind: 'expense' | 'savings', entryId: string) => MonthObligation | undefined {
+): ObligationLookup {
   if (rows.length === 0) return () => undefined
   const nothing: MonthObligation = { scheduledAmount: new Decimal(0), carriedAmount: new Decimal(0) }
   const byEntry = new Map(rows.filter((r) => r.status !== 'SKIPPED').map((r) => [`${r.kind}:${r.entryId}`, r]))

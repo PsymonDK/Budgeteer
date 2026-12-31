@@ -479,11 +479,14 @@ Any two budget years (including simulations) within a household can be compared 
 
 ## Forecast
 
-`GET /households/:id/forecast` works out a future calendar year month by month (`lib/forecast.ts`, pure; the route only loads data). Nothing is stored.
+`GET /households/:id/forecast` works out a calendar year month by month: the current year from this month on, or a whole later year (`lib/forecast.ts`, pure; `lib/forecastData.ts` loads the data). Nothing is stored.
 
 - **Income**: each month uses the salary record or override that applies in it, so shares move from the month a raise, job change or planned payslip takes effect. Budget-included bonuses dated in the year count as amount ÷ 12, as on the dashboard. Only current members count
-- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. AVERAGE and FORWARD_LOOKING households set aside `monthlyEquivalent` every month; PAY_NO_PAY households pay part-year expenses in their active months
-- **Income allocations** come from the basis, else the default year, else the newest year that has some (a year created empty, or copied before 0.60.0, has none)
+- **Expenses and savings** come from the basis: `basisId` if given, else the year's own regular budget once it has entries, else the default (current) budget, else the newest retired one. Each month shows what Monthly obligations will when that month comes: AVERAGE households set aside `monthlyEquivalent` every month; FORWARD_LOOKING ones what is left of the year's cost spread over the months left (`calcForwardShare`, also used by the transfer); PAY_NO_PAY ones pay part-year expenses in their active months, and for the running budget the month's occurrences with what is carried over so far
+- **Members' transfers** per account come from `buildTransferBreakdown`, the same as `/transfers/breakdown`, so a member's `totalOwed` is the sum of their account lines. `payChange` compares it with the month before
+- **`expenseChanges`** (`lib/expenseChanges.ts`) lists every month an expense starts, ends or changes price: a line that ends the month before another starts is the same expense when they share a `priceGroupId`, or a name and category for lines split by hand
+- **`GET /households/:id/next-change`** gives the first month after this one, this year or next, with an income or expense change; the dashboard links it to `/forecast?year=&month=`, which opens that month
+- **Income allocations** come from the basis (always, for the running budget), else the default year, else the newest year that has some (a year created empty, or copied before 0.60.0, has none)
 - **`changes`** lists every month a job's allocated gross salary moves; January is compared with the December before
 - **`unallocatedJobs`** names only the caller's own jobs that earn in the year but aren't allocated to the household
 
@@ -582,7 +585,8 @@ GET    /households/:id/income-summary
 GET    /households/:id/savings-history
 GET    /households/:id/trends
 GET    /households/:id/compare
-GET    /households/:id/forecast                        # ?year= (after the current one) &basisId= (optional budget year)
+GET    /households/:id/forecast                        # ?year= (the current one or later) &basisId= (optional budget year)
+GET    /households/:id/next-change                     # next month with an income or expense change
 GET    /households/:id/accounts
 POST   /households/:id/accounts
 PUT    /households/:id/accounts/:accountId
