@@ -57,6 +57,8 @@ export const qk = {
   compare: (householdId: Id, yearIdA: string, yearIdB: string) => ['compare', householdId, yearIdA, yearIdB] as const,
   /** GET /households/:id/forecast; basisId '' lets the API pick the budget to project */
   forecast: (householdId: Id, year: number, basisId: string) => ['forecast', householdId, year, basisId] as const,
+  /** GET /households/:id/next-change, the dashboard's link to the forecast */
+  nextChange: (householdId: Id) => ['next-change', householdId] as const,
   incomeSummary: (householdId: Id) => ['income-summary', householdId] as const,
 
   // ── Receipts ────────────────────────────────────────────────────────────────

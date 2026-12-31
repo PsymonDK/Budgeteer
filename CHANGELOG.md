@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Open a month in the forecast (#350)** — click a month on the **Forecast** page to see what changes since the month before, what each member transfers to which account, and income and expenses by category. It is for looking ahead only; nothing can be marked as paid there. A dot marks the months in which something changes.
+- **Forecast for the rest of this year (#350)** — the forecast now also covers the current year, from this month on.
+- **Next change on the dashboard (#350)** — the dashboard names the next month in which a salary or an expense changes, and links to it in the forecast.
+
+### Changed
+- **The forecast follows expenses that change during the year (#350)** — new prices, and expenses that start or end, are listed next to the income changes. For forward-looking households the forecast now shows what each month's transfer will be instead of the yearly average, so it matches Monthly obligations when the month comes.
+
 ## [0.67.0] - 2026-12-27 — Agents add receipts
 
 ### Added

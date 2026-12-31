@@ -1,5 +1,5 @@
 /**
- * Month-by-month forecast of a calendar year for one household.
+ * Month-by-month forecast of a calendar year, or the rest of one, for one household.
  *
  * Where a budget year's dashboard uses one salary for the whole year, the
  * forecast works out every month on its own, so a raise, a new job or a planned
@@ -7,21 +7,23 @@
  *
  * The rules match the dashboard's: shares follow allocated gross income, bonuses
  * count as a yearly average (amount / 12), and expenses follow the household's
- * budget model. Only current members count, since the forecast looks ahead.
+ * budget model, so a month shows what the dashboard's Monthly obligations will be when
+ * that month comes. Only current members count, since the forecast looks ahead.
  */
-import type { Frequency } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/client'
-import { activeMonthCount, calcOccurrenceScheduledAmount } from './calculations'
+import type { ObligationLookup } from './budgetTransfer'
+import { activeMonthCount, calcForwardShare, calcOccurrenceScheduledAmount } from './calculations'
+import { findExpenseChanges, type ExpenseLine } from './expenseChanges'
 import { computeIncomeShares, formatSharePct, splitByShares } from './incomeShare'
 import {
   bonusMonthlyAverageForYear, isJobActiveInMonth, salaryForMonth, type JobIncomeData, type SalarySource,
 } from './jobIncome'
-import { partitionByOwnership } from './ownership'
+import { partitionByOwnership, resolveEffectiveAmount } from './ownership'
+import { buildTransferBreakdown } from './transferBreakdown'
 import { pickDefaultBudgetYear } from './budgetYearSelection'
 
 const ZERO = new Decimal(0)
 const HUNDRED = new Decimal(100)
-const TWELVE = new Decimal(12)
 
 export type BudgetModel = 'AVERAGE' | 'FORWARD_LOOKING' | 'PAY_NO_PAY'
 
@@ -36,24 +38,29 @@ export interface ForecastAllocation {
 }
 
 export interface ForecastEntry {
+  id: string
   monthlyEquivalent: Decimal
-  startMonth?: number | null
-  endMonth?: number | null
-  amount?: Decimal
-  frequency?: Frequency
-  rateUsed?: Decimal | null
   ownership: string
   ownedByUserId: string | null
   customSplits: { userId: string; pct: Decimal }[]
+  account: { id: string; name: string; type: string } | null
+}
+
+export interface ForecastExpense extends ForecastEntry, ExpenseLine {
+  category: { id: string; name: string; icon: string | null }
 }
 
 export interface ForecastInput {
   year: number
+  /** The first month to show: the current one in the current year, else January */
+  firstMonth?: number
   budgetModel: BudgetModel
   members: { userId: string; name: string }[]
   allocations: ForecastAllocation[]
-  expenses: ForecastEntry[]
+  expenses: ForecastExpense[]
   savings: ForecastEntry[]
+  /** Pay/No-pay: what the running budget already keeps as due per month, with unpaid amounts carried over */
+  obligations?: (month: number) => ObligationLookup
 }
 
 /** Why a job's income differs from the month before. */
@@ -102,29 +109,39 @@ export function pickAllocationYear<T extends { id: string; year: number; status:
   )
 }
 
+const monthsFrom = (first: number) => Array.from({ length: 13 - first }, (_, i) => first + i)
+
 /** Jobs that earn in the year but have no allocation, so the forecast can't count them. */
 export function findUnallocatedJobs<J extends { id: string; startDate: Date; endDate: Date | null }>(
   jobs: J[],
   allocatedJobIds: Set<string>,
   year: number,
+  firstMonth = 1,
 ): J[] {
   return jobs.filter(
-    (job) => !allocatedJobIds.has(job.id) && Array.from({ length: 12 }, (_, i) => i + 1).some((m) => isJobActiveInMonth(job, year, m)),
+    (job) => !allocatedJobIds.has(job.id) && monthsFrom(firstMonth).some((m) => isJobActiveInMonth(job, year, m)),
   )
 }
 
 // ── Monthly amounts ───────────────────────────────────────────────────────────
 
 /**
- * What an entry costs in a month. Pay/No-pay households pay an entry only in its
- * active months; the other models set aside the same yearly average every month.
+ * What a household sets aside for an expense in a month. Average households set aside the same
+ * yearly average every month, forward-looking ones what is left of the year's cost spread over
+ * the months left, and Pay/No-pay ones pay it only in its active months.
  */
-function amountInMonth(entry: ForecastEntry, month: number, budgetModel: BudgetModel): number {
-  if (budgetModel !== 'PAY_NO_PAY') return Number(entry.monthlyEquivalent.toString())
-  const bounds = { ...entry, startMonth: entry.startMonth ?? null, endMonth: entry.endMonth ?? null }
-  if (activeMonthCount(bounds.startMonth, bounds.endMonth) === 0) return 0
-  return calcOccurrenceScheduledAmount(bounds, month)?.toNumber() ?? 0
+function expenseInMonth(expense: ForecastExpense, month: number, { budgetModel, obligations }: ForecastInput): number {
+  if (budgetModel === 'AVERAGE') return Number(expense.monthlyEquivalent.toString())
+  if (budgetModel === 'FORWARD_LOOKING') return calcForwardShare(expense, month).toDecimalPlaces(2).toNumber()
+  const due = obligations?.(month)('expense', expense.id)
+  if (due) return resolveEffectiveAmount(expense, budgetModel, due)
+  if (activeMonthCount(expense.startMonth, expense.endMonth) === 0) return 0
+  return calcOccurrenceScheduledAmount(expense, month)?.toNumber() ?? 0
 }
+
+/** Savings are the same every month, apart from what Pay/No-pay carries over. */
+const savingsInMonth = (entry: ForecastEntry, month: number, { budgetModel, obligations }: ForecastInput): number =>
+  resolveEffectiveAmount(entry, budgetModel, obligations?.(month)('savings', entry.id))
 
 function previousMonth(year: number, month: number): [number, number] {
   return month === 1 ? [year - 1, 12] : [year, month - 1]
@@ -144,7 +161,7 @@ const cents = (v: Decimal | number) => new Decimal(v.toString()).toDecimalPlaces
 const sum = <T>(items: T[], of: (item: T) => Decimal) => items.reduce((s, i) => s.plus(of(i)), ZERO)
 
 function forecastMonth(input: ForecastInput, allocations: ForecastAllocation[], month: number) {
-  const { year, budgetModel, members } = input
+  const { year, members } = input
   const gross = new Map<string, Decimal>()
   const net = new Map<string, Decimal>()
   for (const { job, userId, allocationPct } of allocations) {
@@ -157,18 +174,27 @@ function forecastMonth(input: ForecastInput, allocations: ForecastAllocation[], 
 
   const memberIds = members.map((m) => m.userId)
   const shares = computeIncomeShares(memberIds, gross)
-  const expenses = partitionByOwnership(input.expenses, (e) => amountInMonth(e, month, budgetModel))
-  const savings = partitionByOwnership(input.savings, (s) => amountInMonth(s, month, budgetModel))
+  const expenseItems = input.expenses.map((e) => ({ ...e, amount: expenseInMonth(e, month, input) }))
+  const savingsItems = input.savings.map((s) => ({ ...s, amount: savingsInMonth(s, month, input) }))
+  const expenses = partitionByOwnership(expenseItems, (e) => e.amount)
+  const savings = partitionByOwnership(savingsItems, (s) => s.amount)
   const sharedExpenses = splitByShares(expenses.shared, shares)
   const sharedSavings = splitByShares(savings.shared, shares)
 
-  const memberRows = members.map(({ userId }) => {
+  // The same split per account as Monthly obligations, so what a member pays is what they transfer
+  const breakdown = buildTransferBreakdown(
+    [...expenseItems, ...savingsItems],
+    members,
+    new Map([...shares].map(([id, share]) => [id, share.toNumber()])),
+  )
+
+  const memberRows = members.map(({ userId }, i) => {
     const ownExpenses = cents(expenses.individual.get(userId) ?? 0).plus(cents(expenses.custom.get(userId) ?? 0))
     const ownSavings = cents(savings.individual.get(userId) ?? 0).plus(cents(savings.custom.get(userId) ?? 0))
     const shared = sharedExpenses.get(userId) ?? ZERO
     const savingsOwed = (sharedSavings.get(userId) ?? ZERO).plus(ownSavings)
     const income = cents(net.get(userId) ?? ZERO)
-    const totalOwed = shared.plus(ownExpenses).plus(savingsOwed)
+    const totalOwed = new Decimal(breakdown.byMember[i].monthlyTotal)
     return {
       userId,
       share: shares.get(userId) ?? ZERO,
@@ -179,11 +205,12 @@ function forecastMonth(input: ForecastInput, allocations: ForecastAllocation[], 
       savings: savingsOwed,
       totalOwed,
       left: income.minus(totalOwed),
+      transfers: breakdown.byMember[i].byAccount.filter((a) => a.monthlyAmount !== 0),
     }
   })
 
-  const totalExpenses = cents(sum(input.expenses, (e) => new Decimal(amountInMonth(e, month, budgetModel))))
-  const totalSavings = cents(sum(input.savings, (s) => new Decimal(amountInMonth(s, month, budgetModel))))
+  const totalExpenses = cents(sum(expenseItems, (e) => new Decimal(e.amount)))
+  const totalSavings = cents(sum(savingsItems, (s) => new Decimal(s.amount)))
   const income = sum(memberRows, (m) => m.incomeNet)
   return {
     month,
@@ -194,14 +221,23 @@ function forecastMonth(input: ForecastInput, allocations: ForecastAllocation[], 
     // Nobody has allocated income this month, so shared items are split equally
     equalSplit: sum([...gross.values()], (v) => v).lte(0),
     members: memberRows,
+    byCategory: sumByCategory(expenseItems),
   }
+}
+
+function sumByCategory(items: { amount: number; category: ForecastExpense['category'] }[]) {
+  const totals = new Map<string, { category: ForecastExpense['category']; amount: Decimal }>()
+  for (const { category, amount } of items) {
+    totals.set(category.id, { category, amount: (totals.get(category.id)?.amount ?? ZERO).plus(amount) })
+  }
+  return [...totals.values()].filter((c) => !c.amount.isZero()).sort((a, b) => b.amount.comparedTo(a.amount))
 }
 
 /** Every month a job's allocated salary moves, January compared with the December before. */
 function incomeChanges(input: ForecastInput, allocations: ForecastAllocation[]) {
   const names = new Map(input.members.map((m) => [m.userId, m.name]))
   const changes = []
-  for (let month = 1; month <= 12; month++) {
+  for (const month of monthsFrom(input.firstMonth ?? 1)) {
     for (const { job, userId, allocationPct } of allocations) {
       const pct = new Decimal(allocationPct.toString()).div(HUNDRED)
       const before = salaryForMonth(job, ...previousMonth(input.year, month))
@@ -227,15 +263,17 @@ function incomeChanges(input: ForecastInput, allocations: ForecastAllocation[]) 
 export function buildForecast(input: ForecastInput) {
   const memberIds = new Set(input.members.map((m) => m.userId))
   const allocations = input.allocations.filter((a) => memberIds.has(a.userId))
-  const months = Array.from({ length: 12 }, (_, i) => forecastMonth(input, allocations, i + 1))
+  const firstMonth = input.firstMonth ?? 1
+  const months = monthsFrom(firstMonth).map((month) => forecastMonth(input, allocations, month))
 
   const totals = (of: (m: (typeof months)[number]) => Decimal) => {
     const year = sum(months, of)
-    return { year: year.toFixed(2), monthlyAverage: year.div(TWELVE).toFixed(2) }
+    return { year: year.toFixed(2), monthlyAverage: year.div(months.length).toFixed(2) }
   }
 
   return {
     year: input.year,
+    budgetModel: input.budgetModel,
     summary: {
       income: totals((m) => m.income),
       expenses: totals((m) => m.expenses),
@@ -250,14 +288,17 @@ export function buildForecast(input: ForecastInput) {
       totalOwed: totals((m) => m.members[i].totalOwed),
       left: totals((m) => m.members[i].left),
     })),
-    months: months.map((m) => ({
+    months: months.map((m, i) => ({
       month: m.month,
       income: m.income.toFixed(2),
       expenses: m.expenses.toFixed(2),
       savings: m.savings.toFixed(2),
       surplus: m.surplus.toFixed(2),
       equalSplit: m.equalSplit,
-      members: m.members.map((r) => ({
+      byCategory: m.byCategory.map(({ category, amount }) => ({
+        categoryId: category.id, categoryName: category.name, categoryIcon: category.icon, amount: amount.toFixed(2),
+      })),
+      members: m.members.map((r, j) => ({
         userId: r.userId,
         sharePct: formatSharePct(r.share),
         incomeGross: r.incomeGross.toFixed(2),
@@ -266,9 +307,13 @@ export function buildForecast(input: ForecastInput) {
         ownExpenses: r.ownExpenses.toFixed(2),
         savings: r.savings.toFixed(2),
         totalOwed: r.totalOwed.toFixed(2),
+        // Compared with the month before; null in the first month shown
+        payChange: i === 0 ? null : r.totalOwed.minus(months[i - 1].members[j].totalOwed).toFixed(2),
         left: r.left.toFixed(2),
+        transfers: r.transfers.map((t) => ({ ...t, monthlyAmount: t.monthlyAmount.toFixed(2) })),
       })),
     })),
     changes: incomeChanges(input, allocations),
+    expenseChanges: findExpenseChanges(input.expenses).filter((c) => c.month >= firstMonth),
   }
 }
