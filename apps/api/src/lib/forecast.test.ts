@@ -124,12 +124,12 @@ describe('buildForecast', () => {
     expect(average.summary.expenses.year).toBe(payNoPay.summary.expenses.year)
   })
 
-  it('spreads what is left of the year over the months left for a forward-looking household', () => {
-    // 600 a month from January to June: July on has nothing left to set aside
-    const expenses = [shared(300, { amount: d(600), startMonth: 1, endMonth: 6 }), shared(100)]
-    const f = forecast([b], { expenses, savings: [shared(50)], budgetModel: 'FORWARD_LOOKING' })
-    expect(f.months.map((m) => m.expenses).slice(0, 7)).toEqual(['400.00', '372.73', '340.00', '300.00', '250.00', '185.71', '100.00'])
-    expect(f.months.every((m) => m.savings === '50.00')).toBe(true)
+  it('follows the plan of the running budget for a forward-looking household, else the average', () => {
+    const expenses = [shared(300, { amount: d(600), startMonth: 1, endMonth: 6 })]
+    const extra = { expenses, savings: [shared(50)], budgetModel: 'FORWARD_LOOKING' as const }
+    const planned = forecast([b], { ...extra, firstMonth: 11, setAside: (_id, month) => d(month === 11 ? 80 : 90) })
+    expect(planned.months.map((m) => [m.expenses, m.savings])).toEqual([['80.00', '50.00'], ['90.00', '50.00']])
+    expect(new Set(forecast([b], extra).months.map((m) => m.expenses))).toEqual(new Set(['300.00']))
   })
 
   it('uses the amounts already due for Pay/No-pay, with what was carried over', () => {

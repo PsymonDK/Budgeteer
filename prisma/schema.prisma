@@ -613,6 +613,7 @@ model Expense {
   account           Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
   customSplits      ExpenseCustomSplit[]
   occurrences       ExpenseOccurrence[]
+  setAside          ExpenseSetAside[]
   // Shared by the lines that are one expense with a changed price (see lib/priceLines.ts); a copy
   // to a later year uses only the latest of them. Null when the price never changed
   priceGroupId      String?
@@ -850,6 +851,17 @@ model ExpenseOccurrence {
   updatedAt       DateTime         @updatedAt
 
   @@unique([expenseId, year, month])
+}
+
+// What the monthly transfer sets aside for an expense, per month of its budget year. Months that have
+// passed or are paid are history; later ones are the plan (see lib/setAsidePlan.ts)
+model ExpenseSetAside {
+  expenseId String
+  expense   Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  month     Int
+  amount    Decimal @db.Decimal(10, 2)
+
+  @@id([expenseId, month])
 }
 
 model SavingsOccurrence {

@@ -44,6 +44,7 @@ import { runAllEnabledAutomations } from './lib/automations'
 import { runBudgetYearLifecycle } from './lib/budgetYearLifecycle'
 import { purgeRefreshTokens } from './lib/sessions'
 import { correctStoredAverages } from './lib/priceLines'
+import { startSetAsideHistory } from './lib/budgetTransfer'
 import { runTransferAutoPay } from './lib/transferAutoPay'
 import { prisma } from './lib/prisma'
 import { toErrorResponse, withErrorCode } from './lib/errors'
@@ -196,6 +197,10 @@ const start = async () => {
         .catch((err) => app.log.error({ err }, 'Budget-year lifecycle failed'))
     await runLifecycle()
     cron.schedule('5 0 * * *', runLifecycle)
+
+    await startSetAsideHistory()
+      .then((n) => { if (n > 0) app.log.info(`Worked out what was set aside so far for ${n} budget(s)`) })
+      .catch((err) => app.log.error({ err }, 'Working out what was set aside failed'))
 
     // Expired refresh tokens are never used again; keep the table small
     const purgeTokens = () =>

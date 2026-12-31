@@ -1,6 +1,6 @@
 /** Loads what the forecast needs and builds it (see forecast.ts). Read-only: nothing is stored. */
 import { prisma, notDeleted } from './prisma'
-import { loadYearObligations } from './budgetTransfer'
+import { loadSetAside, loadYearObligations } from './budgetTransfer'
 import { buildForecast, findUnallocatedJobs, pickAllocationYear, pickForecastBasis } from './forecast'
 import { JOB_INCOME_INCLUDE } from './incomeCalc'
 import { linesForLaterYear } from './priceLines'
@@ -52,7 +52,7 @@ export async function loadForecast(
     account: { select: { id: true, name: true, type: true } },
     category: { select: { id: true, name: true, icon: true } },
   }
-  const [expenses, savings, allocations, myJobs, obligations] = await Promise.all([
+  const [expenses, savings, allocations, myJobs, obligations, setAside] = await Promise.all([
     prisma.expense.findMany({ where: { budgetYearId: basis.id }, include: entryInclude, orderBy: { createdAt: 'asc' } }),
     prisma.savingsEntry.findMany({ where: { budgetYearId: basis.id }, include: entryInclude, orderBy: { createdAt: 'asc' } }),
     allocationYear
@@ -66,11 +66,14 @@ export async function loadForecast(
       ? prisma.job.findMany({ where: { userId }, select: { id: true, name: true, startDate: true, endDate: true } })
       : [],
     isRunning && household.budgetModel === 'PAY_NO_PAY' ? loadYearObligations(basis.id, year) : undefined,
+    isRunning && household.budgetModel === 'FORWARD_LOOKING' ? loadSetAside(basis.id) : undefined,
   ])
 
   const describe = (y: (typeof years)[number]) => ({ id: y.id, year: y.year, status: y.status, simulationName: y.simulationName })
   const allocatedJobIds = new Set(allocations.map((a) => a.jobId))
   const firstMonth = isCurrentYear ? now.getMonth() + 1 : 1
+  // The current month as the dashboard shows it, also when its transfer was paid before an expense changed
+  const shownNow = new Map(expenses.map((e) => [e.id, e.forwardMonthlyEquivalent]))
 
   return {
     forecast: {
@@ -86,6 +89,7 @@ export async function loadForecast(
         expenses: year > basis.year ? linesForLaterYear(expenses) : expenses,
         savings,
         obligations,
+        setAside: setAside && ((id, month) => (month === firstMonth ? shownNow.get(id) : null) ?? setAside(id, month)),
       }),
     },
   }

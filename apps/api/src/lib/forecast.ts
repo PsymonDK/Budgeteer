@@ -12,7 +12,7 @@
  */
 import { Decimal } from '@prisma/client/runtime/client'
 import type { ObligationLookup } from './budgetTransfer'
-import { activeMonthCount, calcForwardShare, calcOccurrenceScheduledAmount } from './calculations'
+import { activeMonthCount, calcOccurrenceScheduledAmount } from './calculations'
 import { findExpenseChanges, type ExpenseLine } from './expenseChanges'
 import { computeIncomeShares, formatSharePct, splitByShares } from './incomeShare'
 import {
@@ -61,6 +61,8 @@ export interface ForecastInput {
   savings: ForecastEntry[]
   /** Pay/No-pay: what the running budget already keeps as due per month, with unpaid amounts carried over */
   obligations?: (month: number) => ObligationLookup
+  /** Forward-looking: what the running budget plans to set aside per expense and month */
+  setAside?: (expenseId: string, month: number) => Decimal | undefined
 }
 
 /** Why a job's income differs from the month before. */
@@ -127,12 +129,11 @@ export function findUnallocatedJobs<J extends { id: string; startDate: Date; end
 
 /**
  * What a household sets aside for an expense in a month. Average households set aside the same
- * yearly average every month, forward-looking ones what is left of the year's cost spread over
- * the months left, and Pay/No-pay ones pay it only in its active months.
+ * yearly average every month, and so do Forward-looking ones over a whole year; their running
+ * budget has a plan that counts what was already set aside. Pay/No-pay ones pay it only in its active months.
  */
-function expenseInMonth(expense: ForecastExpense, month: number, { budgetModel, obligations }: ForecastInput): number {
-  if (budgetModel === 'AVERAGE') return Number(expense.monthlyEquivalent.toString())
-  if (budgetModel === 'FORWARD_LOOKING') return calcForwardShare(expense, month).toDecimalPlaces(2).toNumber()
+function expenseInMonth(expense: ForecastExpense, month: number, { budgetModel, obligations, setAside }: ForecastInput): number {
+  if (budgetModel !== 'PAY_NO_PAY') return Number((setAside?.(expense.id, month) ?? expense.monthlyEquivalent).toString())
   const due = obligations?.(month)('expense', expense.id)
   if (due) return resolveEffectiveAmount(expense, budgetModel, due)
   if (activeMonthCount(expense.startMonth, expense.endMonth) === 0) return 0
