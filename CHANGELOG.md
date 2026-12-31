@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-31 — Forward-looking transfers match the cost
+
 ### Fixed
 - **Forward-looking transfers match the year's cost (#354)** — the monthly transfer now counts what was already set aside. Before, an expense that starts later in the year was set aside for too much, and one that ends early for too little. The amount no longer creeps up before an expense starts: a planned change is spread evenly from the month you enter it. A yearly bill entered in the middle of the year is covered in full by the time the year ends. After updating, the remaining months make up for what earlier months set aside too much or too little. Transfers that are paid or from past months don't change, and households with another budget model see no difference.
 
