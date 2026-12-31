@@ -198,10 +198,6 @@ const start = async () => {
     await runLifecycle()
     cron.schedule('5 0 * * *', runLifecycle)
 
-    await startSetAsideHistory()
-      .then((n) => { if (n > 0) app.log.info(`Worked out what was set aside so far for ${n} budget(s)`) })
-      .catch((err) => app.log.error({ err }, 'Working out what was set aside failed'))
-
     // Expired refresh tokens are never used again; keep the table small
     const purgeTokens = () =>
       purgeRefreshTokens()
@@ -218,6 +214,11 @@ const start = async () => {
         .catch((err) => app.log.error({ err }, 'Automatic transfer marking failed'))
     await autoPayTransfers()
     cron.schedule('15 0 * * *', autoPayTransfers)
+
+    // After that, so transfers that are already due keep the amount they were made with
+    await startSetAsideHistory()
+      .then((n) => { if (n > 0) app.log.info(`Worked out what was set aside so far for ${n} budget(s)`) })
+      .catch((err) => app.log.error({ err }, 'Working out what was set aside failed'))
 
     // Reminder digests for manual payments: each member's goes out once their digest time has
     // come, at most once per channel per day. Checked every 15 minutes; old log rows go daily.
